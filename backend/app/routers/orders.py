@@ -1,0 +1,43 @@
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Header, Query, status
+
+from app.deps import AUTHENTICATED, Service
+from app.schemas import OrderList, OrderOut, PlaceOrderRequest, PreviewOrderResponse
+
+router = APIRouter(prefix="/api/orders", tags=["orders"], dependencies=AUTHENTICATED)
+
+IdempotencyKey = Annotated[
+    str | None,
+    Header(alias="Idempotency-Key", min_length=8, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$"),
+]
+
+
+@router.post("/preview", response_model=PreviewOrderResponse)
+async def preview_order(service: Service) -> PreviewOrderResponse:
+    return await service.preview_order()
+
+
+@router.post("", response_model=OrderOut, status_code=status.HTTP_201_CREATED)
+async def place_order(
+    body: PlaceOrderRequest, service: Service, idempotency_key: IdempotencyKey = None
+) -> OrderOut:
+    return await service.place_order(body, idempotency_key)
+
+
+@router.get("", response_model=OrderList)
+async def list_orders(
+    service: Service, limit: Annotated[int, Query(ge=1, le=50)] = 20
+) -> OrderList:
+    return await service.list_orders(limit)
+
+
+@router.get("/{order_id}", response_model=OrderOut)
+async def track_order(order_id: uuid.UUID, service: Service) -> OrderOut:
+    return await service.track_order(order_id)
+
+
+@router.post("/{order_id}/cancel", response_model=OrderOut)
+async def cancel_order(order_id: uuid.UUID, service: Service) -> OrderOut:
+    return await service.cancel_order(order_id)
