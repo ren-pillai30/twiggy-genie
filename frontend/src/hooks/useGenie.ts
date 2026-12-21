@@ -5,6 +5,14 @@ import type { CartView, OrderOut, PreviewOrderResponse } from '../api/types'
 import { genieReducer, initialGenieState, type GenieState } from '../state/genie'
 
 const MAX_MESSAGE_CHARS = 1000
+const STALE_PREVIEW_CODES = new Set([
+  'CART_CHANGED',
+  'CART_EMPTY',
+  'CONFIRMATION_EXPIRED',
+  'CONFIRMATION_USED',
+  'CONFIRMATION_NOT_FOUND',
+  'RESTAURANT_CLOSED',
+])
 
 export interface GenieControls {
   state: GenieState
@@ -104,7 +112,7 @@ export function useGenie(token: string): GenieControls {
           tone: 'normal',
         })
       } catch (error) {
-        if (error instanceof ApiError && ['CART_CHANGED', 'CONFIRMATION_EXPIRED', 'CONFIRMATION_USED'].includes(error.code)) {
+        if (error instanceof ApiError && STALE_PREVIEW_CODES.has(error.code)) {
           dispatch({ type: 'preview_cleared' })
         }
         report(error)
