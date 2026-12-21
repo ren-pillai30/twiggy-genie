@@ -28,7 +28,7 @@ def _claims(sub: str | None, iat: int | None, exp: int) -> dict[str, object]:
 
 
 INVALID_TOKENS: dict[str, TokenBuilder] = {
-    "alg-none": lambda sub, now: jwt.encode(_claims(sub, now, now + 600), None, algorithm="none"),
+    "alg-none": lambda sub, now: jwt.encode(_claims(sub, now, now + 600), "", algorithm="none"),
     "hs512": lambda sub, now: jwt.encode(
         _claims(sub, now, now + 600), TEST_SECRET, algorithm="HS512"
     ),

@@ -1,3 +1,4 @@
+import uuid
 from collections.abc import AsyncIterator
 from typing import Annotated
 
@@ -35,13 +36,15 @@ async def authenticate(
     request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     settings: Annotated[Settings, Depends(get_settings_dep)],
-) -> None:
+) -> uuid.UUID:
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise AuthenticationFailed("Authentication required.")
     user_id = decode_access_token(credentials.credentials, settings)
     request.state.user_id = str(user_id)
     bind_user(user_id)
+    return user_id
 
 
 Service = Annotated[CommerceService, Depends(get_service)]
+CurrentUserId = Annotated[uuid.UUID, Depends(authenticate)]
 AUTHENTICATED = [Depends(authenticate)]

@@ -138,3 +138,9 @@ class GroupOrderClosed(DomainError):
     code = "GROUP_ORDER_CLOSED"
     status_code = 409
     default_message = "This group order is no longer accepting items."
+
+
+class LLMUnavailable(DomainError):
+    code = "LLM_UNAVAILABLE"
+    status_code = 503
+    default_message = "The assistant is temporarily unavailable."

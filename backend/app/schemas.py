@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any, Generic, TypeVar
 
 from pydantic import (
     BaseModel,
@@ -13,11 +13,14 @@ from pydantic import (
     field_validator,
 )
 
-from app.enums import Diet, GroupOrderStatus, OrderStatus
+from app.enums import ChatRole, Diet, GroupOrderStatus, OrderStatus
 
 MAX_QUANTITY = 20
 MAX_MONEY = 1_000_000
 BCRYPT_MAX_BYTES = 72
+MAX_CHAT_MESSAGE_CHARS = 1000
+
+T = TypeVar("T")
 
 Money = Annotated[Decimal, PlainSerializer(float, return_type=float, when_used="json")]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
@@ -250,3 +253,80 @@ class GroupOrderOut(PublicGroupOrderOut):
 class HealthOut(BaseModel):
     status: str
     database: str
+
+
+class EmptyInput(StrictModel):
+    pass
+
+
+class GetMenuInput(StrictModel):
+    restaurant_id: uuid.UUID
+    include_unsafe: bool = False
+
+
+class TrackOrderInput(StrictModel):
+    order_id: uuid.UUID
+
+
+class CancelOrderInput(StrictModel):
+    order_id: uuid.UUID
+
+
+class UpdateCartItemInput(StrictModel):
+    dish_id: uuid.UUID
+    quantity: Annotated[int, Field(ge=0, le=MAX_QUANTITY)]
+
+
+class ToolResult(BaseModel, Generic[T]):
+    ok: bool
+    data: T | None = None
+    code: str | None = None
+    message: str | None = None
+    details: dict[str, Any] | None = None
+
+
+class AgentProfile(BaseModel):
+    diet: Diet
+    allergens: list[str]
+    city: str | None
+    budget: Money | None
+    lat: float | None
+    lng: float | None
+
+
+class ChatRequest(StrictModel):
+    message: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_CHAT_MESSAGE_CHARS),
+    ]
+    session_id: uuid.UUID | None = None
+
+
+class ChatHistoryItem(BaseModel):
+    role: ChatRole
+    content: str
+    tool_calls: list[dict[str, Any]] | None = None
+    meta: dict[str, Any] | None = None
+
+
+class ChatSessionOut(BaseModel):
+    id: uuid.UUID
+    title: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ChatSessionList(BaseModel):
+    sessions: list[ChatSessionOut]
+
+
+class ChatMessageOut(BaseModel):
+    id: uuid.UUID
+    role: ChatRole
+    content: str
+    created_at: datetime
+
+
+class ChatMessageList(BaseModel):
+    session_id: uuid.UUID
+    messages: list[ChatMessageOut]

@@ -52,6 +52,25 @@ class Settings(BaseSettings):
 
     llm_api_key: SecretStr | None = None
     llm_model: str | None = None
+    llm_temperature: float = Field(default=0.3, ge=0, le=2)
+    llm_timeout_seconds: float = Field(default=20, gt=0, le=120)
+    llm_max_retries: int = Field(default=2, ge=0, le=2)
+    llm_backoff_base_seconds: float = Field(default=0.5, ge=0, le=10)
+    agent_turn_timeout_seconds: float = Field(default=60, gt=0, le=300)
+    agent_max_tool_calls: int = Field(default=8, ge=1, le=8)
+    agent_max_message_chars: int = Field(default=1000, ge=1, le=1000)
+    agent_history_messages: int = Field(default=20, ge=0, le=100)
+    past_orders_window: int = Field(default=20, ge=1, le=200)
+
+    weather_timeout_seconds: float = Field(default=2.0, gt=0, le=10)
+    weather_cache_seconds: int = Field(default=600, ge=0, le=86400)
+
+    sse_ping_seconds: float = Field(default=15, gt=0, le=120)
+    order_events_poll_seconds: float = Field(default=2, gt=0, le=60)
+
+    mcp_allowed_hosts: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["localhost:*", "127.0.0.1:*"]
+    )
 
     @field_validator("jwt_secret")
     @classmethod
@@ -60,7 +79,7 @@ class Settings(BaseSettings):
             raise ValueError(f"JWT_SECRET must be at least {MIN_JWT_SECRET_BYTES} bytes")
         return value
 
-    @field_validator("allowed_origins", mode="before")
+    @field_validator("allowed_origins", "mcp_allowed_hosts", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:
         if isinstance(value, str):
@@ -73,6 +92,10 @@ class Settings(BaseSettings):
         if "*" in value:
             raise ValueError("ALLOWED_ORIGINS must list explicit origins")
         return value
+
+    @property
+    def llm_configured(self) -> bool:
+        return bool(self.llm_api_key and self.llm_api_key.get_secret_value() and self.llm_model)
 
     @property
     def is_production(self) -> bool:

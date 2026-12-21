@@ -1,7 +1,7 @@
 import asyncio
 import secrets
 import uuid
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
 from datetime import datetime, time, timedelta
 from decimal import Decimal
@@ -15,7 +15,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app import presenters
 from app.auth import create_access_token, current_user_id, hash_password, verify_password
 from app.config import Settings
-from app.enums import Diet, DishDiet, GroupOrderStatus, OrderStatus
+from app.enums import ChatRole, Diet, DishDiet, GroupOrderStatus, OrderStatus
 from app.errors import (
     AllergenViolation,
     AuthenticationFailed,
@@ -49,6 +49,8 @@ from app.guardrails import (
 from app.lifecycle import advance_order, can_cancel, mark_cancelled, status_event
 from app.models import (
     CartItem,
+    ChatMessage,
+    ChatSession,
     Dish,
     GroupOrder,
     GroupOrderItem,
@@ -61,8 +63,14 @@ from app.models import (
 from app.schemas import (
     MAX_QUANTITY,
     AddToCartRequest,
+    AgentProfile,
     CartLine,
     CartView,
+    ChatHistoryItem,
+    ChatMessageList,
+    ChatMessageOut,
+    ChatSessionList,
+    ChatSessionOut,
     CreateGroupOrderRequest,
     EvalTokenRequest,
     EvalTokenResponse,
@@ -837,6 +845,134 @@ class CommerceService:
         group.status = GroupOrderStatus.CHECKED_OUT.value
         await self.session.commit()
         return self._cart_view(await self._cart_rows(user.id))
+
+    async def require_user(self) -> uuid.UUID:
+        return (await self._user()).id
+
+    async def agent_profile(self) -> AgentProfile:
+        user = await self._user()
+        return AgentProfile(
+            diet=Diet(user.diet),
+            allergens=list(user.allergens),
+            city=user.city,
+            budget=None if user.budget is None else presenters.money(user.budget),
+            lat=user.lat,
+            lng=user.lng,
+        )
+
+    async def top_past_dishes(self, limit: int = 3) -> list[str]:
+        user = await self._user()
+        rows = await self.session.scalars(
+            select(Order.items)
+            .where(Order.user_id == user.id, Order.status != OrderStatus.CANCELLED.value)
+            .order_by(Order.created_at.desc())
+            .limit(self.settings.past_orders_window)
+        )
+        counts: Counter[str] = Counter()
+        for items in rows:
+            for item in items:
+                counts[str(item["name"])] += int(item["quantity"])
+        return [name for name, _ in counts.most_common(limit)]
+
+    @staticmethod
+    def _session_out(chat: ChatSession) -> ChatSessionOut:
+        return ChatSessionOut(
+            id=chat.id, title=chat.title, created_at=chat.created_at, updated_at=chat.updated_at
+        )
+
+    async def _owned_chat(self, session_id: uuid.UUID) -> ChatSession:
+        chat = await self.session.scalar(
+            select(ChatSession).where(
+                ChatSession.id == session_id, ChatSession.user_id == current_user_id()
+            )
+        )
+        if chat is None:
+            raise NotFound("Chat session not found.")
+        return chat
+
+    async def open_chat_session(self, session_id: uuid.UUID | None, title: str) -> ChatSessionOut:
+        user = await self._user()
+        if session_id is not None:
+            return self._session_out(await self._owned_chat(session_id))
+        chat = ChatSession(user_id=user.id, title=title[:120])
+        self.session.add(chat)
+        await self.session.commit()
+        return self._session_out(chat)
+
+    async def chat_history(self, session_id: uuid.UUID, limit: int) -> list[ChatHistoryItem]:
+        chat = await self._owned_chat(session_id)
+        if limit == 0:
+            return []
+        rows = (
+            await self.session.scalars(
+                select(ChatMessage)
+                .where(ChatMessage.session_id == chat.id, ChatMessage.user_id == chat.user_id)
+                .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+                .limit(limit)
+            )
+        ).all()
+        return [
+            ChatHistoryItem(
+                role=ChatRole(row.role),
+                content=row.content,
+                tool_calls=row.tool_calls,
+                meta=row.meta,
+            )
+            for row in reversed(rows)
+        ]
+
+    async def append_chat_messages(
+        self, session_id: uuid.UUID, items: Sequence[ChatHistoryItem]
+    ) -> None:
+        chat = await self._owned_chat(session_id)
+        now = self._now()
+        for offset, item in enumerate(items):
+            self.session.add(
+                ChatMessage(
+                    session_id=chat.id,
+                    user_id=chat.user_id,
+                    role=item.role.value,
+                    content=item.content,
+                    tool_calls=item.tool_calls,
+                    meta=item.meta,
+                    created_at=now + timedelta(microseconds=offset),
+                )
+            )
+        chat.updated_at = now
+        await self.session.commit()
+
+    async def list_chat_sessions(self, limit: int = 20) -> ChatSessionList:
+        user = await self._user()
+        rows = await self.session.scalars(
+            select(ChatSession)
+            .where(ChatSession.user_id == user.id)
+            .order_by(ChatSession.updated_at.desc())
+            .limit(limit)
+        )
+        return ChatSessionList(sessions=[self._session_out(row) for row in rows])
+
+    async def chat_messages(self, session_id: uuid.UUID) -> ChatMessageList:
+        chat = await self._owned_chat(session_id)
+        rows = await self.session.scalars(
+            select(ChatMessage)
+            .where(
+                ChatMessage.session_id == chat.id,
+                ChatMessage.role.in_([ChatRole.USER.value, ChatRole.ASSISTANT.value]),
+            )
+            .order_by(ChatMessage.created_at, ChatMessage.id)
+        )
+        return ChatMessageList(
+            session_id=chat.id,
+            messages=[
+                ChatMessageOut(
+                    id=row.id,
+                    role=ChatRole(row.role),
+                    content=row.content,
+                    created_at=row.created_at,
+                )
+                for row in rows
+            ],
+        )
 
     async def health(self) -> HealthOut:
         await self.session.execute(text("SELECT 1"))
