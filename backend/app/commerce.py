@@ -1,0 +1,843 @@
+import asyncio
+import secrets
+import uuid
+from collections import defaultdict
+from collections.abc import Callable, Sequence
+from datetime import datetime, time, timedelta
+from decimal import Decimal
+
+from sqlalchemy import String, cast, delete, func, or_, select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+from sqlalchemy.sql.elements import ColumnElement
+
+from app import presenters
+from app.auth import create_access_token, current_user_id, hash_password, verify_password
+from app.config import Settings
+from app.enums import Diet, DishDiet, GroupOrderStatus, OrderStatus
+from app.errors import (
+    AllergenViolation,
+    AuthenticationFailed,
+    CartChanged,
+    CartEmpty,
+    ConfirmationExpired,
+    ConfirmationNotFound,
+    ConfirmationUsed,
+    DietViolation,
+    DishUnavailable,
+    EmailTaken,
+    GroupOrderClosed,
+    IdempotencyConflict,
+    NotFound,
+    OrderNotCancellable,
+    QuantityLimitExceeded,
+    RestaurantConflict,
+)
+from app.geo import distance_between, eta_minutes, normalize_city
+from app.guardrails import (
+    DIET_ALLOWED_TYPES,
+    ensure_dish_allowed,
+    ensure_high_value_ack,
+    ensure_open,
+    evaluate_dish,
+    is_open_at,
+    normalize_allergens,
+    requires_high_value_ack,
+    sanitize_vendor_text,
+)
+from app.lifecycle import advance_order, can_cancel, mark_cancelled, status_event
+from app.models import (
+    CartItem,
+    Dish,
+    GroupOrder,
+    GroupOrderItem,
+    Order,
+    OrderConfirmation,
+    Restaurant,
+    User,
+    utcnow,
+)
+from app.schemas import (
+    MAX_QUANTITY,
+    AddToCartRequest,
+    CartLine,
+    CartView,
+    CreateGroupOrderRequest,
+    EvalTokenRequest,
+    EvalTokenResponse,
+    GroupItemRequest,
+    GroupLine,
+    GroupOrderOut,
+    HealthOut,
+    LoginRequest,
+    MenuResponse,
+    OrderList,
+    OrderOut,
+    PlaceOrderRequest,
+    PreviewOrderResponse,
+    PublicGroupOrderOut,
+    RestaurantSummary,
+    SearchRestaurantsRequest,
+    SearchRestaurantsResponse,
+    SignupRequest,
+    TokenResponse,
+    UserOut,
+)
+
+Clock = Callable[[], datetime]
+CartRow = tuple[CartItem, Dish, Restaurant]
+
+
+def _like(term: str) -> str:
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+class CommerceService:
+    def __init__(self, session: AsyncSession, settings: Settings, clock: Clock = utcnow) -> None:
+        self.session = session
+        self.settings = settings
+        self.clock = clock
+
+    def _now(self) -> datetime:
+        return self.clock()
+
+    def _local_time(self, now: datetime) -> time:
+        return now.astimezone(self.settings.local_timezone).time().replace(tzinfo=None)
+
+    def _describe(self, text_value: str | None) -> str | None:
+        return sanitize_vendor_text(text_value, self.settings.vendor_description_max_chars)
+
+    def _is_open(self, restaurant: Restaurant, now: datetime) -> bool:
+        return is_open_at(
+            restaurant.is_open, restaurant.open_time, restaurant.close_time, self._local_time(now)
+        )
+
+    def _ensure_open(self, restaurant: Restaurant, now: datetime) -> None:
+        ensure_open(
+            restaurant.name,
+            restaurant.is_open,
+            restaurant.open_time,
+            restaurant.close_time,
+            self._local_time(now),
+        )
+
+    def _eta(
+        self, restaurant: Restaurant, dishes: Sequence[Dish], user: User
+    ) -> tuple[float | None, int]:
+        distance = distance_between((user.lat, user.lng), (restaurant.lat, restaurant.lng))
+        minutes = eta_minutes(
+            presenters.prep_time(restaurant, dishes),
+            distance,
+            self.settings.eta_minutes_per_km,
+            self.settings.eta_base_minutes,
+        )
+        return distance, minutes
+
+    def _token(self, user_id: uuid.UUID) -> str:
+        return create_access_token(user_id, self.settings, utcnow())
+
+    async def _user(self) -> User:
+        user = await self.session.get(User, current_user_id())
+        if user is None:
+            raise AuthenticationFailed("Invalid token.")
+        return user
+
+    async def _city_centroid(self, city: str | None) -> tuple[float | None, float | None]:
+        if city is None:
+            return None, None
+        row = (
+            await self.session.execute(
+                select(func.avg(Restaurant.lat), func.avg(Restaurant.lng)).where(
+                    Restaurant.city == city,
+                    Restaurant.lat.is_not(None),
+                    Restaurant.lng.is_not(None),
+                )
+            )
+        ).one()
+        lat, lng = row
+        return (None, None) if lat is None or lng is None else (float(lat), float(lng))
+
+    async def _create_user(
+        self,
+        *,
+        email: str,
+        password_hash: str | None,
+        name: str | None,
+        diet: Diet,
+        allergens: Sequence[str],
+        city: str | None,
+        budget: Decimal | None,
+        is_eval: bool,
+    ) -> User:
+        normalized_city = normalize_city(city) if city else None
+        lat, lng = await self._city_centroid(normalized_city)
+        user = User(
+            email=email,
+            password_hash=password_hash,
+            name=name,
+            diet=diet.value,
+            allergens=normalize_allergens(allergens),
+            city=normalized_city,
+            budget=budget,
+            lat=lat,
+            lng=lng,
+            is_eval=is_eval,
+        )
+        self.session.add(user)
+        try:
+            await self.session.commit()
+        except IntegrityError as exc:
+            await self.session.rollback()
+            raise EmailTaken() from exc
+        return user
+
+    async def signup(self, request: SignupRequest) -> TokenResponse:
+        email = request.email.lower()
+        if await self.session.scalar(select(User.id).where(User.email == email)):
+            raise EmailTaken()
+        password_hash = await asyncio.to_thread(
+            hash_password, request.password, self.settings.bcrypt_rounds
+        )
+        user = await self._create_user(
+            email=email,
+            password_hash=password_hash,
+            name=request.name,
+            diet=request.diet,
+            allergens=request.allergens,
+            city=request.city,
+            budget=request.budget,
+            is_eval=False,
+        )
+        return TokenResponse(
+            token=self._token(user.id), expires_in=self.settings.jwt_ttl_minutes * 60
+        )
+
+    async def login(self, request: LoginRequest) -> TokenResponse:
+        user = await self.session.scalar(select(User).where(User.email == request.email.lower()))
+        valid = await asyncio.to_thread(
+            verify_password,
+            request.password,
+            user.password_hash if user else None,
+            self.settings.bcrypt_rounds,
+        )
+        if user is None or not valid:
+            raise AuthenticationFailed()
+        return TokenResponse(
+            token=self._token(user.id), expires_in=self.settings.jwt_ttl_minutes * 60
+        )
+
+    async def create_eval_user(self, request: EvalTokenRequest) -> EvalTokenResponse:
+        user = await self._create_user(
+            email=f"eval-{uuid.uuid4().hex}@{self.settings.eval_email_domain}",
+            password_hash=None,
+            name=None,
+            diet=request.diet,
+            allergens=request.allergens,
+            city=request.city,
+            budget=request.budget,
+            is_eval=True,
+        )
+        return EvalTokenResponse(token=self._token(user.id))
+
+    async def me(self) -> UserOut:
+        user = await self._user()
+        return UserOut(
+            id=user.id,
+            email=user.email,
+            name=user.name,
+            diet=Diet(user.diet),
+            allergens=list(user.allergens),
+            city=user.city,
+            budget=None if user.budget is None else presenters.money(user.budget),
+            is_eval=user.is_eval,
+        )
+
+    @staticmethod
+    def _diets(user: User, extra: Diet | None = None) -> list[Diet]:
+        diets = [Diet(user.diet)]
+        if extra is not None and extra not in diets:
+            diets.append(extra)
+        return diets
+
+    @staticmethod
+    def _diet_filter(diets: Sequence[Diet]) -> list[ColumnElement[bool]]:
+        allowed: set[DishDiet] = set(DishDiet)
+        for diet in diets:
+            allowed &= DIET_ALLOWED_TYPES[diet]
+        conditions: list[ColumnElement[bool]] = [
+            Dish.diet_type.in_(sorted(item.value for item in allowed))
+        ]
+        if Diet.JAIN in diets:
+            conditions.append(Dish.is_jain.is_(True))
+        return conditions
+
+    def _safe_dishes(
+        self, dishes: Sequence[Dish], diets: Sequence[Diet], restricted: Sequence[str]
+    ) -> list[Dish]:
+        return [
+            dish
+            for dish in dishes
+            if dish.is_available
+            and evaluate_dish(
+                diets,
+                restricted,
+                diet_type=dish.diet_type,
+                is_jain=dish.is_jain,
+                allergens=dish.allergens,
+                name=dish.name,
+            ).safe
+        ]
+
+    def _summary(
+        self, restaurant: Restaurant, safe: Sequence[Dish], user: User, now: datetime
+    ) -> RestaurantSummary:
+        distance, minutes = self._eta(restaurant, safe, user)
+        return presenters.restaurant_summary(
+            restaurant,
+            safe_dishes=safe,
+            is_open_now=self._is_open(restaurant, now),
+            distance_km=distance,
+            eta_minutes=minutes,
+            description=self._describe(restaurant.description),
+        )
+
+    async def search_restaurants(
+        self, request: SearchRestaurantsRequest
+    ) -> SearchRestaurantsResponse:
+        user = await self._user()
+        now = self._now()
+        diets = self._diets(user, request.diet)
+        restricted = normalize_allergens([*user.allergens, *request.exclude_allergens])
+        city = normalize_city(request.city) if request.city else user.city
+
+        conditions: list[ColumnElement[bool]] = []
+        if city:
+            conditions.append(Restaurant.city == city)
+        if request.open_now:
+            conditions.append(Restaurant.is_open.is_(True))
+        if request.min_rating is not None:
+            conditions.append(Restaurant.rating >= request.min_rating)
+        if request.cuisine:
+            conditions.append(
+                cast(Restaurant.cuisines, String).ilike(_like(request.cuisine), escape="\\")
+            )
+        if request.query:
+            pattern = _like(request.query)
+            dish_match = select(Dish.restaurant_id).where(
+                or_(
+                    Dish.name.ilike(pattern, escape="\\"), Dish.category.ilike(pattern, escape="\\")
+                )
+            )
+            conditions.append(
+                or_(
+                    Restaurant.name.ilike(pattern, escape="\\"),
+                    Restaurant.area.ilike(pattern, escape="\\"),
+                    cast(Restaurant.cuisines, String).ilike(pattern, escape="\\"),
+                    Restaurant.id.in_(dish_match),
+                )
+            )
+
+        restaurants = (await self.session.scalars(select(Restaurant).where(*conditions))).all()
+        dish_conditions = [
+            Dish.restaurant_id.in_(select(Restaurant.id).where(*conditions)),
+            Dish.is_available.is_(True),
+            *self._diet_filter(diets),
+        ]
+        if request.max_price is not None:
+            dish_conditions.append(Dish.price <= request.max_price)
+        candidates = (await self.session.scalars(select(Dish).where(*dish_conditions))).all()
+
+        by_restaurant: dict[uuid.UUID, list[Dish]] = defaultdict(list)
+        for dish in self._safe_dishes(candidates, diets, restricted):
+            by_restaurant[dish.restaurant_id].append(dish)
+
+        summaries = [
+            self._summary(restaurant, by_restaurant[restaurant.id], user, now)
+            for restaurant in restaurants
+            if by_restaurant.get(restaurant.id)
+        ]
+        if request.open_now:
+            summaries = [summary for summary in summaries if summary.is_open_now]
+        summaries.sort(key=lambda item: (not item.is_open_now, -item.rating, item.eta_minutes))
+        limited = summaries[: request.limit or self.settings.search_default_limit]
+        return SearchRestaurantsResponse(
+            restaurants=limited,
+            count=len(limited),
+            applied_diet=diets,
+            applied_allergen_exclusions=restricted,
+        )
+
+    async def _restaurant(self, restaurant_id: uuid.UUID) -> Restaurant:
+        restaurant = await self.session.get(Restaurant, restaurant_id)
+        if restaurant is None:
+            raise NotFound("Restaurant not found.")
+        return restaurant
+
+    async def get_menu(
+        self, restaurant_id: uuid.UUID, include_unsafe: bool = False
+    ) -> MenuResponse:
+        user = await self._user()
+        now = self._now()
+        restaurant = await self._restaurant(restaurant_id)
+        diets = self._diets(user)
+        dishes = (
+            await self.session.scalars(
+                select(Dish)
+                .where(Dish.restaurant_id == restaurant.id)
+                .order_by(Dish.category, Dish.price, Dish.name)
+            )
+        ).all()
+        items = []
+        hidden = 0
+        safe_dishes: list[Dish] = []
+        for dish in dishes:
+            verdict = evaluate_dish(
+                diets,
+                user.allergens,
+                diet_type=dish.diet_type,
+                is_jain=dish.is_jain,
+                allergens=dish.allergens,
+                name=dish.name,
+            )
+            reasons = verdict.reasons + ([] if dish.is_available else ["unavailable"])
+            safe = verdict.safe and dish.is_available
+            if safe:
+                safe_dishes.append(dish)
+            if not verdict.safe and not include_unsafe:
+                hidden += 1
+                continue
+            items.append(
+                presenters.menu_dish(
+                    dish, safe=safe, reasons=reasons, description=self._describe(dish.description)
+                )
+            )
+        return MenuResponse(
+            restaurant=self._summary(restaurant, safe_dishes, user, now),
+            dishes=items,
+            hidden_unsafe_count=hidden,
+        )
+
+    async def _cart_rows(self, user_id: uuid.UUID) -> list[CartRow]:
+        result = await self.session.execute(
+            select(CartItem, Dish, Restaurant)
+            .join(Dish, CartItem.dish_id == Dish.id)
+            .join(Restaurant, CartItem.restaurant_id == Restaurant.id)
+            .where(CartItem.user_id == user_id)
+            .order_by(CartItem.created_at, Dish.name)
+        )
+        return [(item, dish, restaurant) for item, dish, restaurant in result]
+
+    def _cart_view(self, rows: Sequence[CartRow]) -> CartView:
+        lines = [presenters.cart_line(dish, item.quantity) for item, dish, _ in rows]
+        total = presenters.subtotal(lines)
+        restaurant = rows[0][2] if rows else None
+        return CartView(
+            restaurant_id=restaurant.id if restaurant else None,
+            restaurant_name=restaurant.name if restaurant else None,
+            items=lines,
+            item_count=sum(line.quantity for line in lines),
+            subtotal=total,
+            total_amount=total,
+            requires_high_value_ack=requires_high_value_ack(
+                total, self.settings.high_value_threshold
+            ),
+        )
+
+    def _check_dish(self, user: User, dish: Dish) -> None:
+        if not dish.is_available:
+            raise DishUnavailable(details={"dish": dish.name})
+        ensure_dish_allowed(
+            self._diets(user),
+            user.allergens,
+            diet_type=dish.diet_type,
+            is_jain=dish.is_jain,
+            allergens=dish.allergens,
+            name=dish.name,
+        )
+
+    async def view_cart(self) -> CartView:
+        user = await self._user()
+        return self._cart_view(await self._cart_rows(user.id))
+
+    async def add_to_cart(self, request: AddToCartRequest) -> CartView:
+        user = await self._user()
+        now = self._now()
+        dish = await self.session.scalar(
+            select(Dish).options(selectinload(Dish.restaurant)).where(Dish.id == request.dish_id)
+        )
+        if dish is None:
+            raise NotFound("Dish not found.")
+        self._ensure_open(dish.restaurant, now)
+        self._check_dish(user, dish)
+
+        rows = await self._cart_rows(user.id)
+        foreign = [item for item, _, restaurant in rows if restaurant.id != dish.restaurant_id]
+        if foreign:
+            if not request.replace_cart:
+                current = rows[0][2]
+                raise RestaurantConflict(
+                    details={
+                        "current_restaurant_id": str(current.id),
+                        "current_restaurant_name": current.name,
+                    }
+                )
+            await self.session.execute(
+                delete(CartItem).where(
+                    CartItem.user_id == user.id, CartItem.restaurant_id != dish.restaurant_id
+                )
+            )
+
+        existing = next((item for item, row_dish, _ in rows if row_dish.id == dish.id), None)
+        if existing is None:
+            self.session.add(
+                CartItem(
+                    user_id=user.id,
+                    dish_id=dish.id,
+                    restaurant_id=dish.restaurant_id,
+                    quantity=request.quantity,
+                )
+            )
+        else:
+            quantity = (
+                request.quantity if request.set_quantity else existing.quantity + request.quantity
+            )
+            if quantity > MAX_QUANTITY:
+                raise QuantityLimitExceeded(details={"requested": quantity})
+            existing.quantity = quantity
+        await self.session.commit()
+        return self._cart_view(await self._cart_rows(user.id))
+
+    async def update_cart_item(self, dish_id: uuid.UUID, quantity: int) -> CartView:
+        user = await self._user()
+        item = await self.session.scalar(
+            select(CartItem).where(CartItem.user_id == user.id, CartItem.dish_id == dish_id)
+        )
+        if item is None:
+            raise NotFound("Cart item not found.")
+        if quantity == 0:
+            await self.session.delete(item)
+        else:
+            item.quantity = quantity
+        await self.session.commit()
+        return self._cart_view(await self._cart_rows(user.id))
+
+    async def clear_cart(self) -> CartView:
+        user = await self._user()
+        await self.session.execute(delete(CartItem).where(CartItem.user_id == user.id))
+        await self.session.commit()
+        return self._cart_view([])
+
+    def _validated_cart(
+        self, user: User, rows: Sequence[CartRow], now: datetime
+    ) -> tuple[Restaurant, list[CartLine], Decimal]:
+        if not rows:
+            raise CartEmpty()
+        restaurant = rows[0][2]
+        self._ensure_open(restaurant, now)
+        for _, dish, _ in rows:
+            self._check_dish(user, dish)
+        lines = [presenters.cart_line(dish, item.quantity) for item, dish, _ in rows]
+        return restaurant, lines, presenters.subtotal(lines)
+
+    async def preview_order(self) -> PreviewOrderResponse:
+        user = await self._user()
+        now = self._now()
+        rows = await self._cart_rows(user.id)
+        restaurant, lines, total = self._validated_cart(user, rows, now)
+        _, eta = self._eta(restaurant, [dish for _, dish, _ in rows], user)
+        high_value = requires_high_value_ack(total, self.settings.high_value_threshold)
+        confirmation = OrderConfirmation(
+            user_id=user.id,
+            restaurant_id=restaurant.id,
+            cart_hash=presenters.cart_hash(restaurant.id, lines),
+            items_snapshot=presenters.snapshot(lines),
+            subtotal=total,
+            total_amount=total,
+            eta_minutes=eta,
+            requires_high_value_ack=high_value,
+            expires_at=now + timedelta(seconds=self.settings.confirmation_ttl_seconds),
+            consumed=False,
+        )
+        self.session.add(confirmation)
+        await self.session.commit()
+        warning = (
+            f"Total exceeds ₹{self.settings.high_value_threshold:,}. "
+            "Explicit confirmation with confirm_high_value=true is required."
+            if high_value
+            else None
+        )
+        return PreviewOrderResponse(
+            confirmation_id=confirmation.id,
+            expires_at=confirmation.expires_at,
+            restaurant_id=restaurant.id,
+            restaurant_name=restaurant.name,
+            items=lines,
+            subtotal=total,
+            total_amount=total,
+            eta_minutes=eta,
+            requires_high_value_ack=high_value,
+            warning=warning,
+        )
+
+    async def _order_by_key(self, user_id: uuid.UUID, key: str) -> Order | None:
+        return await self.session.scalar(
+            select(Order).where(Order.user_id == user_id, Order.idempotency_key == key)
+        )
+
+    def _replay(self, order: Order, request: PlaceOrderRequest) -> OrderOut:
+        if order.confirmation_id != request.confirmation_id:
+            raise IdempotencyConflict()
+        return presenters.order_out(order, can_cancel=can_cancel(order))
+
+    async def place_order(
+        self, request: PlaceOrderRequest, idempotency_key: str | None = None
+    ) -> OrderOut:
+        user = await self._user()
+        now = self._now()
+        if idempotency_key:
+            existing = await self._order_by_key(user.id, idempotency_key)
+            if existing is not None:
+                return self._replay(existing, request)
+
+        confirmation = await self.session.scalar(
+            select(OrderConfirmation)
+            .where(
+                OrderConfirmation.id == request.confirmation_id,
+                OrderConfirmation.user_id == user.id,
+            )
+            .with_for_update()
+        )
+        if confirmation is None:
+            raise ConfirmationNotFound()
+        if confirmation.consumed:
+            raise ConfirmationUsed()
+        if presenters.is_expired(confirmation.expires_at, now):
+            raise ConfirmationExpired()
+
+        rows = await self._cart_rows(user.id)
+        if not rows:
+            raise CartChanged()
+        restaurant, lines, total = self._validated_cart(user, rows, now)
+        if presenters.cart_hash(restaurant.id, lines) != confirmation.cart_hash:
+            raise CartChanged()
+        ensure_high_value_ack(total, self.settings.high_value_threshold, request.confirm_high_value)
+
+        order = Order(
+            user_id=user.id,
+            restaurant_id=restaurant.id,
+            confirmation_id=confirmation.id,
+            restaurant_name=restaurant.name,
+            items=presenters.snapshot(lines),
+            subtotal=total,
+            total_amount=total,
+            eta_minutes=confirmation.eta_minutes,
+            high_value_acknowledged=request.confirm_high_value,
+            status=OrderStatus.PLACED.value,
+            status_history=[status_event(OrderStatus.PLACED, now)],
+            idempotency_key=idempotency_key,
+            placed_at=now,
+        )
+        confirmation.consumed = True
+        confirmation.consumed_at = now
+        self.session.add(order)
+        await self.session.execute(delete(CartItem).where(CartItem.user_id == user.id))
+        try:
+            await self.session.commit()
+        except IntegrityError as exc:
+            await self.session.rollback()
+            if idempotency_key:
+                replay = await self._order_by_key(user.id, idempotency_key)
+                if replay is not None:
+                    return self._replay(replay, request)
+            raise ConfirmationUsed() from exc
+        return presenters.order_out(order, can_cancel=True)
+
+    async def _owned_order(self, order_id: uuid.UUID, *, lock: bool = False) -> Order:
+        statement = select(Order).where(Order.id == order_id, Order.user_id == current_user_id())
+        if lock:
+            statement = statement.with_for_update()
+        order = await self.session.scalar(statement)
+        if order is None:
+            raise NotFound("Order not found.")
+        return order
+
+    async def track_order(self, order_id: uuid.UUID) -> OrderOut:
+        await self._user()
+        order = await self._owned_order(order_id)
+        if advance_order(order, self._now(), self.settings.order_sim_step_seconds):
+            await self.session.commit()
+        return presenters.order_out(order, can_cancel=can_cancel(order))
+
+    async def list_orders(self, limit: int = 20) -> OrderList:
+        user = await self._user()
+        now = self._now()
+        orders = (
+            await self.session.scalars(
+                select(Order)
+                .where(Order.user_id == user.id)
+                .order_by(Order.created_at.desc())
+                .limit(limit)
+            )
+        ).all()
+        changed = [
+            order
+            for order in orders
+            if advance_order(order, now, self.settings.order_sim_step_seconds)
+        ]
+        if changed:
+            await self.session.commit()
+        return OrderList(
+            orders=[presenters.order_out(order, can_cancel=can_cancel(order)) for order in orders]
+        )
+
+    async def cancel_order(self, order_id: uuid.UUID) -> OrderOut:
+        await self._user()
+        now = self._now()
+        order = await self._owned_order(order_id, lock=True)
+        advance_order(order, now, self.settings.order_sim_step_seconds)
+        if not can_cancel(order):
+            await self.session.commit()
+            raise OrderNotCancellable(details={"status": order.status})
+        mark_cancelled(order, now)
+        await self.session.commit()
+        return presenters.order_out(order, can_cancel=False)
+
+    async def _group(self, condition: ColumnElement[bool]) -> GroupOrder:
+        group = await self.session.scalar(
+            select(GroupOrder)
+            .options(selectinload(GroupOrder.items).selectinload(GroupOrderItem.dish))
+            .where(condition)
+        )
+        if group is None:
+            raise NotFound("Group order not found.")
+        return group
+
+    async def _group_payload(self, group: GroupOrder) -> PublicGroupOrderOut:
+        restaurant = await self._restaurant(group.restaurant_id)
+        lines = [
+            GroupLine(
+                participant_name=item.participant_name,
+                dish_id=item.dish_id,
+                dish_name=item.dish.name,
+                quantity=item.quantity,
+                line_total=presenters.money(item.dish.price * item.quantity),
+            )
+            for item in group.items
+        ]
+        return PublicGroupOrderOut(
+            share_code=group.share_code,
+            restaurant_id=restaurant.id,
+            restaurant_name=restaurant.name,
+            status=GroupOrderStatus(group.status),
+            items=lines,
+            subtotal=presenters.money(sum((line.line_total for line in lines), Decimal(0))),
+        )
+
+    async def _host_group(self, group_id: uuid.UUID) -> GroupOrder:
+        return await self._group(
+            (GroupOrder.id == group_id) & (GroupOrder.host_user_id == current_user_id())
+        )
+
+    async def create_group_order(self, request: CreateGroupOrderRequest) -> GroupOrderOut:
+        user = await self._user()
+        restaurant = await self._restaurant(request.restaurant_id)
+        group = GroupOrder(
+            host_user_id=user.id,
+            restaurant_id=restaurant.id,
+            share_code=secrets.token_urlsafe(12),
+            status=GroupOrderStatus.OPEN.value,
+        )
+        self.session.add(group)
+        await self.session.commit()
+        return await self.get_group_order(group.id)
+
+    async def get_group_order(self, group_id: uuid.UUID) -> GroupOrderOut:
+        await self._user()
+        group = await self._host_group(group_id)
+        payload = await self._group_payload(group)
+        return GroupOrderOut(id=group.id, **payload.model_dump())
+
+    async def public_group_order(self, share_code: str) -> PublicGroupOrderOut:
+        return await self._group_payload(await self._group(GroupOrder.share_code == share_code))
+
+    async def add_group_item(
+        self, share_code: str, request: GroupItemRequest
+    ) -> PublicGroupOrderOut:
+        group = await self._group(GroupOrder.share_code == share_code)
+        if group.status != GroupOrderStatus.OPEN.value:
+            raise GroupOrderClosed()
+        dish = await self.session.scalar(
+            select(Dish)
+            .options(selectinload(Dish.restaurant))
+            .where(Dish.id == request.dish_id, Dish.restaurant_id == group.restaurant_id)
+        )
+        if dish is None:
+            raise NotFound("Dish not found.")
+        if not dish.is_available:
+            raise DishUnavailable(details={"dish": dish.name})
+        self._ensure_open(dish.restaurant, self._now())
+        host = await self.session.get(User, group.host_user_id)
+        if host is None:
+            raise NotFound("Group order not found.")
+        verdict = evaluate_dish(
+            self._diets(host),
+            host.allergens,
+            diet_type=dish.diet_type,
+            is_jain=dish.is_jain,
+            allergens=dish.allergens,
+            name=dish.name,
+        )
+        if not verdict.diet_ok:
+            raise DietViolation("This dish does not fit the group's dietary rules.")
+        if verdict.allergen_conflicts:
+            raise AllergenViolation("This dish conflicts with the group's allergen rules.")
+        self.session.add(
+            GroupOrderItem(
+                group_order_id=group.id,
+                dish_id=dish.id,
+                participant_name=request.participant_name,
+                quantity=request.quantity,
+            )
+        )
+        await self.session.commit()
+        self.session.expire(group)
+        return await self.public_group_order(share_code)
+
+    async def checkout_group_order(self, group_id: uuid.UUID) -> CartView:
+        user = await self._user()
+        now = self._now()
+        group = await self._host_group(group_id)
+        if group.status != GroupOrderStatus.OPEN.value:
+            raise GroupOrderClosed()
+        if not group.items:
+            raise CartEmpty()
+        quantities: dict[uuid.UUID, int] = defaultdict(int)
+        dishes: dict[uuid.UUID, Dish] = {}
+        for item in group.items:
+            quantities[item.dish_id] += item.quantity
+            dishes[item.dish_id] = item.dish
+        restaurant = await self._restaurant(group.restaurant_id)
+        self._ensure_open(restaurant, now)
+        for dish_id, quantity in quantities.items():
+            if quantity > MAX_QUANTITY:
+                raise QuantityLimitExceeded(details={"dish": dishes[dish_id].name})
+            self._check_dish(user, dishes[dish_id])
+        await self.session.execute(delete(CartItem).where(CartItem.user_id == user.id))
+        self.session.add_all(
+            CartItem(
+                user_id=user.id,
+                dish_id=dish_id,
+                restaurant_id=restaurant.id,
+                quantity=quantity,
+            )
+            for dish_id, quantity in quantities.items()
+        )
+        group.status = GroupOrderStatus.CHECKED_OUT.value
+        await self.session.commit()
+        return self._cart_view(await self._cart_rows(user.id))
+
+    async def health(self) -> HealthOut:
+        await self.session.execute(text("SELECT 1"))
+        return HealthOut(status="ok", database="ok")
