@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend and evals
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ENVIRONMENT: test
+      DATABASE_URL: sqlite+aiosqlite:///:memory:
+      RATE_LIMIT_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Generate ephemeral JWT secret
+        run: echo "JWT_SECRET=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" >> "$GITHUB_ENV"
+      - name: Install dependencies
+        run: python -m pip install -r backend/requirements-dev.txt
+      - name: Ruff (backend)
+        working-directory: backend
+        run: |
+          ruff check .
+          ruff format --check .
+      - name: Ruff (evals)
+        working-directory: evals
+        run: |
+          ruff check .
+          ruff format --check .
+      - name: Mypy (backend)
+        working-directory: backend
+        run: mypy app tests
+      - name: Mypy (evals)
+        working-directory: evals
+        run: mypy run_evals.py twiggy_evals tests
+      - name: Pytest (backend)
+        working-directory: backend
+        run: pytest -q
+      - name: Pytest (evals)
+        working-directory: evals
+        run: pytest -q
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Type check
+        run: npx tsc -b --noEmit
+      - name: Unit tests
+        run: npm test
+      - name: Build
+        run: npm run build
