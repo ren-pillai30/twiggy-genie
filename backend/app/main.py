@@ -3,18 +3,40 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.routing import Route
 
 from app import rate_limit
 from app.commerce import Clock
 from app.config import MIN_JWT_SECRET_BYTES, Settings, get_settings
 from app.db import Database
+from app.llm import GeminiClient
 from app.logging_config import configure_logging
+from app.mcp_server import MCPGateway
 from app.middleware import install_exception_handlers, install_middleware
 from app.models import utcnow
-from app.routers import auth, cart, eval_token, group_orders, health, orders, restaurants
+from app.routers import (
+    auth,
+    cart,
+    chat_router,
+    eval_token,
+    group_orders,
+    health,
+    orders,
+    restaurants,
+)
+from app.tools import service_factory
+from app.weather import WeatherClient
 
 ALLOWED_METHODS = ["GET", "POST", "PATCH", "DELETE", "OPTIONS"]
-ALLOWED_HEADERS = ["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"]
+ALLOWED_HEADERS = [
+    "Authorization",
+    "Content-Type",
+    "Idempotency-Key",
+    "X-Request-ID",
+    "Mcp-Session-Id",
+    "Mcp-Protocol-Version",
+]
+MCP_METHODS = ["GET", "POST", "DELETE"]
 
 
 def _assert_secure(settings: Settings) -> None:
@@ -31,7 +53,9 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         _assert_secure(app.state.settings)
-        yield
+        async with app.state.mcp.session_manager.run():
+            yield
+        await app.state.weather.close()
         await app.state.db.dispose()
 
     app = FastAPI(
@@ -44,6 +68,10 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
     app.state.settings = resolved
     app.state.db = Database(resolved)
     app.state.clock = clock
+    app.state.services = service_factory(app.state.db, resolved, clock)
+    app.state.mcp = MCPGateway(resolved, app.state.services)
+    app.state.llm = GeminiClient(resolved) if resolved.llm_configured else None
+    app.state.weather = WeatherClient(resolved)
     rate_limit.configure(resolved)
     app.state.limiter = rate_limit.limiter
 
@@ -64,11 +92,13 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
         eval_token.router,
         restaurants.router,
         cart.router,
+        chat_router.router,
         orders.router,
         group_orders.router,
         group_orders.public_router,
     ):
         app.include_router(router)
+    app.router.routes.append(Route("/mcp", endpoint=app.state.mcp, methods=MCP_METHODS))
     return app
 
 

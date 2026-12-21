@@ -1,0 +1,281 @@
+import asyncio
+import json
+import logging
+import uuid
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+from app.auth import bind_user
+from app.commerce import Clock
+from app.config import Settings
+from app.enums import ChatRole
+from app.llm import LLMClient, LLMError, LLMMessage, TextDelta, ToolCall
+from app.prompts import SYSTEM_PROMPT, dynamic_context
+from app.schemas import ChatHistoryItem, ToolResult
+from app.tools import AGENT_TOOLS, ServiceFactory, ToolRunner, ToolSpec, failure
+from app.weather import Weather
+
+logger = logging.getLogger("twiggy.agent")
+
+Emit = Callable[[str, dict[str, Any]], Awaitable[None]]
+
+PENDING_KEY = "pending_confirmation_id"
+TIMEOUT_REPLY = "Sorry, that took too long. Please try again."
+UNAVAILABLE_REPLY = "Sorry, I can't reach the assistant right now. Please try again shortly."
+EMPTY_REPLY = "Sorry, I couldn't put together a reply. Could you rephrase that?"
+
+
+class WeatherProvider(Protocol):
+    async def current(self, lat: object, lng: object) -> Weather | None: ...
+
+
+@dataclass
+class TurnState:
+    pending_in: str | None
+    tool_calls: int = 0
+    previewed: str | None = None
+    placed: bool = False
+    text: str = ""
+    records: list[ChatHistoryItem] = field(default_factory=list)
+
+
+def _record(call: ToolCall, result: ToolResult[Any]) -> ChatHistoryItem:
+    summary = {"name": call.name, "ok": result.ok, "code": result.code}
+    return ChatHistoryItem(
+        role=ChatRole.TOOL,
+        content=json.dumps(summary),
+        tool_calls=[{"id": call.id, "name": call.name, "args": call.args, **summary}],
+    )
+
+
+class GenieAgent:
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        factory: ServiceFactory,
+        llm: LLMClient,
+        weather: WeatherProvider,
+        clock: Clock,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        tools: Sequence[ToolSpec] = AGENT_TOOLS,
+    ) -> None:
+        self.settings = settings
+        self.factory = factory
+        self.llm = llm
+        self.weather = weather
+        self.clock = clock
+        self.sleep = sleep
+        self.tools = tuple(tools)
+        self.tools_by_name = {spec.name: spec for spec in self.tools}
+        self.runner = ToolRunner(factory)
+
+    async def _history(self, session_id: uuid.UUID) -> tuple[list[LLMMessage], str | None]:
+        async with self.factory() as service:
+            items = await service.chat_history(session_id, self.settings.agent_history_messages)
+        messages: list[LLMMessage] = []
+        pending: str | None = None
+        for item in items:
+            if item.role is ChatRole.USER and item.content:
+                messages.append(LLMMessage(role="user", text=item.content))
+            elif item.role is ChatRole.ASSISTANT:
+                pending = (item.meta or {}).get(PENDING_KEY)
+                if item.content:
+                    messages.append(LLMMessage(role="assistant", text=item.content))
+        while messages and messages[0].role != "user":
+            messages.pop(0)
+        return messages, pending
+
+    async def _context(self, pending: str | None) -> str:
+        async with self.factory() as service:
+            profile = await service.agent_profile()
+            past = await service.top_past_dishes(3)
+            cart = await service.view_cart()
+        try:
+            weather = await self.weather.current(profile.lat, profile.lng)
+        except Exception:
+            weather = None
+        return dynamic_context(
+            local_now=self.clock().astimezone(self.settings.local_timezone),
+            profile=profile,
+            weather=weather,
+            past_dishes=past,
+            cart=cart,
+            pending_confirmation_id=pending,
+            high_value_threshold=self.settings.high_value_threshold,
+        )
+
+    async def _complete(
+        self,
+        context: str,
+        messages: Sequence[LLMMessage],
+        tools: Sequence[ToolSpec],
+        emit: Emit,
+    ) -> tuple[str, list[ToolCall]]:
+        retries = self.settings.llm_max_retries
+        for attempt in range(retries + 1):
+            text: list[str] = []
+            calls: list[ToolCall] = []
+            streamed = False
+            try:
+                async for item in self.llm.stream(
+                    system=SYSTEM_PROMPT, context=context, messages=messages, tools=tools
+                ):
+                    if isinstance(item, TextDelta):
+                        streamed = True
+                        text.append(item.text)
+                        await emit("token", {"text": item.text})
+                    else:
+                        calls.append(item)
+                return "".join(text), calls
+            except LLMError as exc:
+                if streamed or not exc.retryable or attempt == retries:
+                    raise
+                logger.warning("llm_retry", extra={"error_code": str(exc.status)})
+                await self.sleep(self.settings.llm_backoff_base_seconds * (2**attempt))
+        raise LLMError("Language model retries exhausted.")
+
+    def _guard(self, call: ToolCall, state: TurnState) -> ToolResult[Any] | None:
+        if call.name != "place_order":
+            return None
+        if state.previewed is not None:
+            return failure(
+                "PREVIEW_CONFIRMATION_REQUIRED",
+                "Show the preview to the user and wait for explicit confirmation in their next "
+                "message before placing the order.",
+            )
+        if state.pending_in is None:
+            return failure(
+                "CONFIRMATION_NOT_PENDING",
+                "No preview is awaiting confirmation. Call preview_order and show it first.",
+            )
+        if str(call.args.get("confirmation_id")) != state.pending_in:
+            return failure(
+                "CONFIRMATION_MISMATCH",
+                "Use the pending confirmation_id from the context.",
+            )
+        return None
+
+    async def _execute(
+        self,
+        call: ToolCall,
+        state: TurnState,
+        *,
+        user_id: uuid.UUID,
+        request_id: str | None,
+        emit: Emit,
+    ) -> ToolResult[Any]:
+        await emit("tool_call", {"id": call.id, "name": call.name, "args": call.args})
+        spec = self.tools_by_name.get(call.name)
+        if spec is None:
+            result = failure("UNKNOWN_TOOL", f"There is no tool named {call.name}.")
+        elif state.tool_calls >= self.settings.agent_max_tool_calls:
+            result = failure("TOOL_LIMIT_REACHED", "Tool limit reached for this turn. Reply now.")
+        else:
+            state.tool_calls += 1
+            result = self._guard(call, state) or await self.runner.run(
+                spec, call.args, user_id=user_id, request_id=request_id
+            )
+        payload = result.model_dump(mode="json")
+        await emit("tool_result", {"id": call.id, "name": call.name, **payload})
+        if result.ok and spec is not None:
+            if spec.name == "preview_order":
+                state.previewed = str(payload["data"]["confirmation_id"])
+            if spec.name == "place_order":
+                state.placed = True
+                await emit("order_placed", {"order": payload["data"]})
+            if spec.mutates_cart:
+                await emit("cart_updated", {"cart": payload["data"]})
+        state.records.append(_record(call, result))
+        return result
+
+    async def _loop(
+        self,
+        state: TurnState,
+        messages: list[LLMMessage],
+        context: str,
+        *,
+        user_id: uuid.UUID,
+        request_id: str | None,
+        emit: Emit,
+    ) -> None:
+        for _ in range(self.settings.agent_max_tool_calls + 1):
+            can_use_tools = state.tool_calls < self.settings.agent_max_tool_calls
+            tools = self.tools if can_use_tools else ()
+            text, calls = await self._complete(context, messages, tools, emit)
+            if not calls or not tools:
+                state.text = text
+                return
+            messages.append(LLMMessage(role="assistant", text=text, tool_calls=calls))
+            for call in calls:
+                result = await self._execute(
+                    call, state, user_id=user_id, request_id=request_id, emit=emit
+                )
+                messages.append(
+                    LLMMessage(
+                        role="tool", tool_call=call, tool_result=result.model_dump(mode="json")
+                    )
+                )
+
+    async def _persist(self, session_id: uuid.UUID, message: str, state: TurnState) -> None:
+        pending = state.previewed if not state.placed else None
+        assistant = ChatHistoryItem(
+            role=ChatRole.ASSISTANT,
+            content=state.text,
+            meta={PENDING_KEY: pending, "tool_calls": state.tool_calls},
+        )
+        user = ChatHistoryItem(role=ChatRole.USER, content=message)
+        async with self.factory() as service:
+            await service.append_chat_messages(session_id, [user, *state.records, assistant])
+
+    async def run_turn(
+        self,
+        *,
+        user_id: uuid.UUID,
+        session_id: uuid.UUID,
+        message: str,
+        emit: Emit,
+        request_id: str | None = None,
+    ) -> None:
+        bind_user(user_id)
+        text = message.strip()
+        if not text or len(text) > self.settings.agent_max_message_chars:
+            await emit(
+                "error",
+                {
+                    "code": "MESSAGE_INVALID",
+                    "message": f"Messages must be 1-{self.settings.agent_max_message_chars} "
+                    "characters.",
+                },
+            )
+            await emit("done", {"session_id": str(session_id), "tool_calls": 0})
+            return
+        history, pending = await self._history(session_id)
+        state = TurnState(pending_in=pending)
+        try:
+            async with asyncio.timeout(self.settings.agent_turn_timeout_seconds):
+                context = await self._context(pending)
+                messages = [*history, LLMMessage(role="user", text=text)]
+                await self._loop(
+                    state, messages, context, user_id=user_id, request_id=request_id, emit=emit
+                )
+        except TimeoutError:
+            state.text = state.text or TIMEOUT_REPLY
+            await emit("error", {"code": "AGENT_TIMEOUT", "message": TIMEOUT_REPLY})
+        except LLMError as exc:
+            logger.warning("llm_unavailable", extra={"error_code": str(exc.status)})
+            state.text = state.text or UNAVAILABLE_REPLY
+            await emit("error", {"code": "LLM_UNAVAILABLE", "message": UNAVAILABLE_REPLY})
+        if not state.text.strip():
+            state.text = EMPTY_REPLY
+            await emit("token", {"text": EMPTY_REPLY})
+        await self._persist(session_id, text, state)
+        await emit(
+            "done",
+            {
+                "session_id": str(session_id),
+                "tool_calls": state.tool_calls,
+                "awaiting_confirmation": state.previewed is not None and not state.placed,
+            },
+        )
