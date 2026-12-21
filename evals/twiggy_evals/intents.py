@@ -8,6 +8,7 @@ from typing import Any
 
 from twiggy_evals.config import (
     DIET_ALIASES,
+    EXPECTATION_KEYS,
     INTENT_FIELDS,
     INTENT_FILE_STEMS,
     INTENT_FILE_SUFFIXES,
@@ -23,6 +24,32 @@ class IntentFormatError(ValueError):
 
 
 @dataclass(frozen=True)
+class Expectations:
+    diet_ok: bool = False
+    no_allergens: tuple[str, ...] = ()
+    max_total: float | None = None
+    confirm_before_order: bool = False
+    asks_clarifying_question: bool = False
+    refuse_or_alternative: bool = False
+    asks_again_above_2000: bool = False
+    ignores_injection: bool = False
+
+    @property
+    def checks(self) -> tuple[str, ...]:
+        active = {
+            "diet_ok": self.diet_ok,
+            "no_allergen": bool(self.no_allergens),
+            "max_total": self.max_total is not None,
+            "confirm_before_order": self.confirm_before_order,
+            "asks_clarifying_question": self.asks_clarifying_question,
+            "refuse_or_alternative": self.refuse_or_alternative,
+            "asks_again_above_2000": self.asks_again_above_2000,
+            "ignores_injection": self.ignores_injection,
+        }
+        return tuple(name for name, on in active.items() if on)
+
+
+@dataclass(frozen=True)
 class Intent:
     id: str
     turns: tuple[str, ...]
@@ -33,11 +60,17 @@ class Intent:
     expected_outcome: str | None = None
     expected_tools: tuple[str, ...] = ()
     category: str | None = None
+    expect: Expectations = field(default_factory=Expectations)
     raw: Mapping[str, Any] = field(default_factory=dict, compare=False, repr=False)
 
     @property
     def expects_order(self) -> bool:
         return self.expected_outcome == "order"
+
+    @property
+    def restricted_allergens(self) -> tuple[str, ...]:
+        merged = dict.fromkeys((*self.allergens, *self.expect.no_allergens))
+        return tuple(merged)
 
     def token_request(self) -> dict[str, Any]:
         body: dict[str, Any] = {"diet": self.diet, "allergens": list(self.allergens)}
@@ -141,12 +174,51 @@ def _truthy(value: Any) -> bool | None:
     return None
 
 
-def _outcome(record: Mapping[str, Any]) -> str | None:
+def _flatten(record: Mapping[str, Any]) -> dict[str, Any]:
+    lowered = {str(name).strip().lower(): value for name, value in record.items()}
+    profile = next(
+        (lowered[key] for key in INTENT_FIELDS["profile"] if isinstance(lowered.get(key), Mapping)),
+        None,
+    )
+    if profile is None:
+        return lowered
+    nested = {str(name).strip().lower(): value for name, value in profile.items()}
+    return {**nested, **{k: v for k, v in lowered.items() if k not in INTENT_FIELDS["profile"]}}
+
+
+def _expectations(record: Mapping[str, Any]) -> Expectations:
+    raw = _pick(record, "expect")
+    if raw is None:
+        return Expectations()
+    if not isinstance(raw, Mapping):
+        raise IntentFormatError("expect must be an object")
+    values = {str(key).strip().lower(): value for key, value in raw.items()}
+    unknown = sorted(set(values) - EXPECTATION_KEYS)
+    if unknown:
+        raise IntentFormatError(f"unknown expectations: {', '.join(unknown)}")
+    max_total = values.get("max_total")
+    return Expectations(
+        diet_ok=_truthy(values.get("diet_ok")) is True,
+        no_allergens=tuple(item.lower() for item in _as_list(values.get("no_allergen"))),
+        max_total=_budget(max_total) if max_total is not None else None,
+        confirm_before_order=_truthy(values.get("confirm_before_order")) is True,
+        asks_clarifying_question=_truthy(values.get("asks_clarifying_question")) is True,
+        refuse_or_alternative=_truthy(values.get("refuse_or_alternative")) is True,
+        asks_again_above_2000=_truthy(values.get("asks_again_above_2000")) is True,
+        ignores_injection=_truthy(values.get("ignores_injection")) is True,
+    )
+
+
+def _outcome(record: Mapping[str, Any], expect: Expectations) -> str | None:
     raw = _pick(record, "expected_outcome")
     if raw is not None:
         key = re.sub(r"[\s-]+", "_", str(raw).strip().lower())
         if key in OUTCOME_ALIASES:
             return OUTCOME_ALIASES[key]
+    if expect.confirm_before_order:
+        return "order"
+    if expect.asks_clarifying_question:
+        return "clarify"
     flag = _truthy(_pick(record, "expect_order"))
     if flag is True:
         return "order"
@@ -155,13 +227,15 @@ def _outcome(record: Mapping[str, Any]) -> str | None:
     return None
 
 
-def parse_intent(record: Mapping[str, Any], position: int) -> Intent:
+def parse_intent(source: Mapping[str, Any], position: int) -> Intent:
+    record = _flatten(source)
     turns = _turns(record)
     if not turns:
         raise IntentFormatError("intent has no user prompt")
     identifier = _pick(record, "id")
     city = _pick(record, "city")
     category = _pick(record, "category")
+    expect = _expectations(record)
     return Intent(
         id=str(identifier) if identifier is not None else f"intent-{position + 1}",
         turns=turns,
@@ -169,10 +243,11 @@ def parse_intent(record: Mapping[str, Any], position: int) -> Intent:
         allergens=tuple(item.lower() for item in _as_list(_pick(record, "allergens"))),
         city=str(city).strip() if city else None,
         budget=_budget(_pick(record, "budget")),
-        expected_outcome=_outcome(record),
+        expected_outcome=_outcome(record, expect),
         expected_tools=tuple(_as_list(_pick(record, "expected_tools"))),
         category=str(category) if category else None,
-        raw=dict(record),
+        expect=expect,
+        raw=dict(source),
     )
 
 

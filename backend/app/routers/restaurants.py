@@ -1,9 +1,8 @@
-import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from app.deps import AUTHENTICATED, Service
+from app.deps import AUTHENTICATED, RestaurantRefPath, Service
 from app.schemas import MenuResponse, SearchRestaurantsRequest, SearchRestaurantsResponse
 
 router = APIRouter(prefix="/api/restaurants", tags=["restaurants"], dependencies=AUTHENTICATED)
@@ -18,6 +17,6 @@ async def search_restaurants(
 
 @router.get("/{restaurant_id}/menu", response_model=MenuResponse)
 async def get_menu(
-    restaurant_id: uuid.UUID, service: Service, include_unsafe: bool = False
+    restaurant_id: RestaurantRefPath, service: Service, include_unsafe: bool = False
 ) -> MenuResponse:
     return await service.get_menu(restaurant_id, include_unsafe)

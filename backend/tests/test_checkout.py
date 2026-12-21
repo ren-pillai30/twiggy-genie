@@ -4,6 +4,7 @@ from typing import Any
 
 from fastapi import FastAPI
 from httpx import AsyncClient
+from sqlalchemy import select
 
 from app.models import Dish, Restaurant
 from tests.conftest import Catalog, FrozenClock, TokenFactory
@@ -13,14 +14,14 @@ Headers = dict[str, str]
 
 async def _cart_with(
     client: AsyncClient, catalog: Catalog, headers: Headers, price: str = "250.00", qty: int = 2
-) -> tuple[Restaurant, uuid.UUID]:
+) -> tuple[Restaurant, str]:
     restaurant = await catalog.restaurant()
     dish = await catalog.dish(restaurant, price=Decimal(price))
     response = await client.post(
-        "/api/cart/items", json={"dish_id": str(dish.id), "quantity": qty}, headers=headers
+        "/api/cart/items", json={"dish_id": dish.external_id, "quantity": qty}, headers=headers
     )
     assert response.status_code == 200, response.text
-    return restaurant, dish.id
+    return restaurant, dish.external_id
 
 
 async def _preview(client: AsyncClient, headers: Headers) -> dict[str, Any]:
@@ -75,7 +76,7 @@ async def test_confirmation_cannot_be_reused(
     _, dish_id = await _cart_with(client, catalog, headers)
     preview = await _preview(client, headers)
     assert (await _place(client, headers, preview["confirmation_id"])).status_code == 201
-    await client.post("/api/cart/items", json={"dish_id": str(dish_id)}, headers=headers)
+    await client.post("/api/cart/items", json={"dish_id": dish_id}, headers=headers)
     reused = await _place(client, headers, preview["confirmation_id"])
     assert reused.status_code == 409
     assert reused.json()["code"] == "CONFIRMATION_USED"
@@ -185,7 +186,7 @@ async def test_guardrails_rechecked_at_checkout(
     _, dish_id = await _cart_with(client, catalog, headers)
     preview = await _preview(client, headers)
     async with app.state.db.sessionmaker() as session:
-        dish = await session.get(Dish, dish_id)
+        dish = await session.scalar(select(Dish).where(Dish.external_id == dish_id))
         assert dish is not None
         dish.diet_type = "nonveg"
         await session.commit()

@@ -44,7 +44,7 @@ async def test_chat_streams_typed_events_in_order(
     dish = await catalog.dish(restaurant, name="Masala Dosa", price=Decimal("120.00"))
     use_fakes(
         app,
-        FakeLLM(steps=[[call("add_to_cart", dish_id=str(dish.id))], text("Dosa added!")]),
+        FakeLLM(steps=[[call("add_to_cart", dish_id=dish.external_id)], text("Dosa added!")]),
     )
     headers = await eval_user(diet="veg")
     response = await chat(client, headers, message="ek masala dosa add karo")
@@ -81,7 +81,11 @@ async def test_order_placed_event_after_confirmation(
     restaurant = await catalog.restaurant()
     dish = await catalog.dish(restaurant)
     llm = FakeLLM(
-        steps=[[call("add_to_cart", dish_id=str(dish.id))], [call("preview_order")], text("ok?")]
+        steps=[
+            [call("add_to_cart", dish_id=dish.external_id)],
+            [call("preview_order")],
+            text("ok?"),
+        ]
     )
     use_fakes(app, llm)
     headers = await eval_user()

@@ -45,6 +45,7 @@ DIET_ALIASES: dict[str, DishDiet] = {
     "meat": DishDiet.NONVEG,
 }
 LIST_SPLIT = re.compile(r"[,;|/]")
+HOURS_SPLIT = re.compile(r"\s*(?:-|\u2013|\u2014|\bto\b)\s*", re.IGNORECASE)
 
 
 def _blank(value: Any) -> bool:
@@ -94,6 +95,13 @@ def to_time(value: Any) -> time:
     raise ValueError(f"invalid time: {value!r}")
 
 
+def to_hours(value: Any) -> tuple[time, time]:
+    parts = [part for part in HOURS_SPLIT.split(str(value).strip()) if part]
+    if len(parts) != 2:
+        raise ValueError(f"invalid hours: {value!r}")
+    return to_time(parts[0]), to_time(parts[1])
+
+
 def to_list(value: Any) -> list[str]:
     items = value if isinstance(value, list) else LIST_SPLIT.split(str(value))
     return [to_str(item).lower() for item in items if not _blank(item)]
@@ -119,12 +127,20 @@ class FieldSpec:
 
 
 @dataclass(frozen=True)
+class CompositeSpec:
+    columns: tuple[str, ...]
+    sources: tuple[str, ...]
+    convert: Callable[[Any], tuple[Any, ...]]
+
+
+@dataclass(frozen=True)
 class EntitySpec:
     name: str
     file_stems: tuple[str, ...]
     fields: tuple[FieldSpec, ...]
     key_sources: tuple[str, ...]
     nested_children: tuple[str, ...] = field(default_factory=tuple)
+    composites: tuple[CompositeSpec, ...] = field(default_factory=tuple)
 
 
 DISH_DIET_SOURCES = ("diet_type", "diet", "veg_type", "food_type")
@@ -152,7 +168,15 @@ RESTAURANT_SPEC = EntitySpec(
             ("avg_prep_time_min", "prep_time_min", "avg_prep_time", "prep_time"),
             to_int,
         ),
+        FieldSpec("price_band", ("price_band", "price_range", "cost_band"), to_int),
         FieldSpec("description", ("description", "about", "tagline")),
+    ),
+    composites=(
+        CompositeSpec(
+            ("open_time", "close_time"),
+            ("open_hours", "opening_hours", "hours", "timings"),
+            to_hours,
+        ),
     ),
 )
 
@@ -170,7 +194,13 @@ DISH_SPEC = EntitySpec(
         FieldSpec("is_jain", ("is_jain", "jain", "jain_friendly"), to_bool),
         FieldSpec("allergens", ("allergens", "allergen", "contains"), to_list),
         FieldSpec("category", ("category", "course", "section")),
-        FieldSpec("prep_time_min", ("prep_time_min", "prep_time", "preparation_time"), to_int),
+        FieldSpec(
+            "prep_time_min",
+            ("prep_time_min", "prep_minutes", "prep_time", "preparation_time"),
+            to_int,
+        ),
+        FieldSpec("spice_level", ("spice_level", "spice", "heat_level"), to_int),
+        FieldSpec("rating", ("rating", "avg_rating", "stars"), to_float),
         FieldSpec("is_available", ("is_available", "available", "in_stock"), to_bool),
         FieldSpec("description", ("description", "about", "details")),
     ),
@@ -225,16 +255,24 @@ def _records(payload: Any, spec: EntitySpec) -> Iterator[Record]:
         yield from (_lower_keys(item) for item in payload if isinstance(item, dict))
 
 
+def _suffix_rank(path: Path) -> int:
+    return SUPPORTED_SUFFIXES.index(path.suffix.lower())
+
+
 def discover(data_dir: Path, spec: EntitySpec) -> list[Path]:
     if not data_dir.is_dir():
         return []
-    return sorted(
+    candidates = [
         path
         for path in data_dir.iterdir()
         if path.is_file()
         and path.suffix.lower() in SUPPORTED_SUFFIXES
         and path.stem.lower() in spec.file_stems
-    )
+    ]
+    chosen: dict[str, Path] = {}
+    for path in sorted(candidates, key=lambda item: (_suffix_rank(item), item.name)):
+        chosen.setdefault(path.stem.lower(), path)
+    return sorted(chosen.values())
 
 
 def map_record(record: Record, spec: EntitySpec) -> Record:
@@ -246,6 +284,12 @@ def map_record(record: Record, spec: EntitySpec) -> Record:
                 raise ValueError(f"missing {field_spec.column}")
             continue
         mapped[field_spec.column] = field_spec.convert(raw)
+    for composite in spec.composites:
+        if any(column in mapped for column in composite.columns):
+            continue
+        raw = _first(record, composite.sources)
+        if raw is not None:
+            mapped.update(zip(composite.columns, composite.convert(raw), strict=True))
     return mapped
 
 

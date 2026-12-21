@@ -13,11 +13,14 @@ def _money(value: float | None) -> str:
 
 def markdown_table(summary: Summary) -> str:
     kinds = ", ".join(f"{k}: {v}" for k, v in summary.violation_kinds.items()) or "none"
+    checks = ", ".join(f"{k}: {v}" for k, v in summary.check_failures.items()) or "none"
     rows = [
         ("Intents run", str(summary.total)),
         ("Task success", f"{summary.success_rate:.1f}% ({summary.passed}/{summary.total})"),
         ("Constraint violations", f"{summary.violations} ({kinds})"),
+        ("Failed expectation checks", checks),
         ("Errors", str(summary.errors)),
+        ("Retries (LLM_UNAVAILABLE / HTTP 429)", str(summary.retries)),
         ("Avg tool calls / intent", f"{summary.avg_tool_calls:.2f}"),
         ("Turn latency p50 / p95", f"{summary.turn_p50_ms:.0f} ms / {summary.turn_p95_ms:.0f} ms"),
         (
@@ -38,7 +41,7 @@ def failures_table(outcomes: list[IntentOutcome]) -> str:
         return ""
     lines = ["| Intent | Reason | Tools |", "| --- | --- | --- |"]
     for outcome in failed:
-        tools = " → ".join(tool.name for turn in outcome.turns for tool in turn.tools) or "-"
+        tools = " -> ".join(tool.name for turn in outcome.turns for tool in turn.tools) or "-"
         reason = outcome.reason.replace("|", "/")
         lines.append(f"| {outcome.intent.id} | {reason} | {tools} |")
     return "\n".join(lines)
@@ -49,9 +52,11 @@ def outcome_record(outcome: IntentOutcome) -> dict[str, Any]:
         "id": outcome.intent.id,
         "category": outcome.intent.category,
         "expected_outcome": outcome.intent.expected_outcome,
+        "checks": outcome.checks,
         "success": outcome.success,
         "reason": outcome.reason,
         "error": outcome.error,
+        "attempts": outcome.attempts,
         "tool_calls": outcome.tool_calls,
         "latency_ms": round(outcome.latency_ms, 1),
         "prompt_tokens": outcome.prompt_tokens,

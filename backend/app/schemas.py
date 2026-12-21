@@ -19,6 +19,9 @@ MAX_QUANTITY = 20
 MAX_MONEY = 1_000_000
 BCRYPT_MAX_BYTES = 72
 MAX_CHAT_MESSAGE_CHARS = 1000
+CATALOG_REF_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:\-]*$"
+MAX_RESTAURANT_REF = 160
+MAX_DISH_REF = 200
 
 T = TypeVar("T")
 
@@ -31,6 +34,22 @@ AllergenList = Annotated[list[AllergenTerm], Field(max_length=20)]
 Quantity = Annotated[int, Field(ge=1, le=MAX_QUANTITY)]
 Budget = Annotated[Decimal, Field(ge=0, le=MAX_MONEY, max_digits=9, decimal_places=2)]
 Password = Annotated[str, Field(min_length=8, max_length=BCRYPT_MAX_BYTES)]
+RestaurantRef = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_RESTAURANT_REF,
+        pattern=CATALOG_REF_PATTERN,
+    ),
+]
+DishRef = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=MAX_DISH_REF, pattern=CATALOG_REF_PATTERN
+    ),
+]
+SpiceLevel = Annotated[int, Field(ge=0, le=5)]
 
 
 class StrictModel(BaseModel):
@@ -97,17 +116,19 @@ class SearchRestaurantsRequest(StrictModel):
     exclude_allergens: AllergenList = Field(default_factory=list)
     max_price: Budget | None = None
     min_rating: Annotated[float, Field(ge=0, le=5)] | None = None
+    min_spice_level: SpiceLevel | None = None
     open_now: bool = True
     limit: Annotated[int, Field(ge=1, le=50)] | None = None
 
 
 class RestaurantSummary(BaseModel):
-    id: uuid.UUID
+    id: str
     name: str
     city: str
     area: str | None
     cuisines: list[str]
     rating: float
+    price_band: int | None
     is_open_now: bool
     open_time: str | None
     close_time: str | None
@@ -126,7 +147,7 @@ class SearchRestaurantsResponse(BaseModel):
 
 
 class MenuDish(BaseModel):
-    id: uuid.UUID
+    id: str
     name: str
     price: Money
     diet_type: str
@@ -134,6 +155,8 @@ class MenuDish(BaseModel):
     allergens: list[str]
     category: str | None
     prep_time_min: int | None
+    spice_level: int | None
+    rating: float | None
     is_available: bool
     safe_for_user: bool
     blocked_reasons: list[str]
@@ -147,7 +170,7 @@ class MenuResponse(BaseModel):
 
 
 class AddToCartRequest(StrictModel):
-    dish_id: uuid.UUID
+    dish_id: DishRef
     quantity: Quantity = 1
     replace_cart: bool = False
     set_quantity: bool = False
@@ -158,7 +181,7 @@ class UpdateCartItemRequest(StrictModel):
 
 
 class CartLine(BaseModel):
-    dish_id: uuid.UUID
+    dish_id: str
     name: str
     unit_price: Money
     quantity: int
@@ -168,7 +191,7 @@ class CartLine(BaseModel):
 
 
 class CartView(BaseModel):
-    restaurant_id: uuid.UUID | None
+    restaurant_id: str | None
     restaurant_name: str | None
     items: list[CartLine]
     item_count: int
@@ -180,7 +203,7 @@ class CartView(BaseModel):
 class PreviewOrderResponse(BaseModel):
     confirmation_id: uuid.UUID
     expires_at: datetime
-    restaurant_id: uuid.UUID
+    restaurant_id: str
     restaurant_name: str
     items: list[CartLine]
     subtotal: Money
@@ -202,7 +225,7 @@ class StatusEvent(BaseModel):
 
 class OrderOut(BaseModel):
     order_id: uuid.UUID
-    restaurant_id: uuid.UUID
+    restaurant_id: str
     restaurant_name: str
     items: list[CartLine]
     subtotal: Money
@@ -220,18 +243,18 @@ class OrderList(BaseModel):
 
 
 class CreateGroupOrderRequest(StrictModel):
-    restaurant_id: uuid.UUID
+    restaurant_id: RestaurantRef
 
 
 class GroupItemRequest(StrictModel):
     participant_name: Annotated[str, StringConstraints(min_length=1, max_length=40)]
-    dish_id: uuid.UUID
+    dish_id: DishRef
     quantity: Quantity = 1
 
 
 class GroupLine(BaseModel):
     participant_name: str
-    dish_id: uuid.UUID
+    dish_id: str
     dish_name: str
     quantity: int
     line_total: Money
@@ -239,7 +262,7 @@ class GroupLine(BaseModel):
 
 class PublicGroupOrderOut(BaseModel):
     share_code: str
-    restaurant_id: uuid.UUID
+    restaurant_id: str
     restaurant_name: str
     status: GroupOrderStatus
     items: list[GroupLine]
@@ -247,7 +270,7 @@ class PublicGroupOrderOut(BaseModel):
 
 
 class PublicGroupDish(BaseModel):
-    id: uuid.UUID
+    id: str
     name: str
     price: Money
     diet_type: str
@@ -277,7 +300,7 @@ class EmptyInput(StrictModel):
 
 
 class GetMenuInput(StrictModel):
-    restaurant_id: uuid.UUID
+    restaurant_id: RestaurantRef
     include_unsafe: bool = False
 
 
@@ -290,7 +313,7 @@ class CancelOrderInput(StrictModel):
 
 
 class UpdateCartItemInput(StrictModel):
-    dish_id: uuid.UUID
+    dish_id: DishRef
     quantity: Annotated[int, Field(ge=0, le=MAX_QUANTITY)]
 
 

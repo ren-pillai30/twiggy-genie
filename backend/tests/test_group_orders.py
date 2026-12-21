@@ -17,7 +17,7 @@ async def test_group_order_flow_enforces_host_guardrails(
     host = await eval_user(diet="veg")
 
     created = await client.post(
-        "/api/group-orders", json={"restaurant_id": str(restaurant.id)}, headers=host
+        "/api/group-orders", json={"restaurant_id": restaurant.external_id}, headers=host
     )
     assert created.status_code == 201
     group = created.json()
@@ -38,18 +38,18 @@ async def test_group_order_flow_enforces_host_guardrails(
     for name, dish, quantity in (("Ravi", dal, 1), ("Meera", rice, 2), ("Ravi", rice, 1)):
         joined = await client.post(
             f"/api/public/group-orders/{code}/items",
-            json={"participant_name": name, "dish_id": str(dish.id), "quantity": quantity},
+            json={"participant_name": name, "dish_id": dish.external_id, "quantity": quantity},
         )
         assert joined.status_code == 200, joined.text
     blocked = await client.post(
         f"/api/public/group-orders/{code}/items",
-        json={"participant_name": "Sam", "dish_id": str(chicken.id)},
+        json={"participant_name": "Sam", "dish_id": chicken.external_id},
     )
     assert blocked.json()["code"] == "DIET_VIOLATION"
     assert "details" not in blocked.json()
     wrong_place = await client.post(
         f"/api/public/group-orders/{code}/items",
-        json={"participant_name": "Sam", "dish_id": str(foreign.id)},
+        json={"participant_name": "Sam", "dish_id": foreign.external_id},
     )
     assert wrong_place.status_code == 404
 
@@ -61,7 +61,7 @@ async def test_group_order_flow_enforces_host_guardrails(
 
     closed = await client.post(
         f"/api/public/group-orders/{code}/items",
-        json={"participant_name": "Late", "dish_id": str(dal.id)},
+        json={"participant_name": "Late", "dish_id": dal.external_id},
     )
     assert closed.json()["code"] == "GROUP_ORDER_CLOSED"
 
@@ -74,7 +74,7 @@ async def test_group_order_is_host_only(
     stranger = await eval_user()
     group = (
         await client.post(
-            "/api/group-orders", json={"restaurant_id": str(restaurant.id)}, headers=host
+            "/api/group-orders", json={"restaurant_id": restaurant.external_id}, headers=host
         )
     ).json()
     assert (
@@ -96,7 +96,7 @@ async def test_public_group_menu_lists_only_host_safe_dishes(
     host = await eval_user(diet="veg", allergens=["dairy"])
     group = (
         await client.post(
-            "/api/group-orders", json={"restaurant_id": str(restaurant.id)}, headers=host
+            "/api/group-orders", json={"restaurant_id": restaurant.external_id}, headers=host
         )
     ).json()
     menu = await client.get(f"/api/public/group-orders/{group['share_code']}/menu")

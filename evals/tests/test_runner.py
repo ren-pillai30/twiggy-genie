@@ -1,15 +1,17 @@
 import json
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 
 from twiggy_evals.client import iter_sse
 from twiggy_evals.config import EvalSettings
 from twiggy_evals.intents import Intent
 from twiggy_evals.report import write_reports
-from twiggy_evals.runner import run_all
+from twiggy_evals.runner import backoff_delay, run_all
 from twiggy_evals.scoring import summarize
 
 DISH = {
@@ -150,3 +152,67 @@ async def test_http_errors_are_recorded() -> None:
     [outcome] = await run_all([intent], _settings(), transport=httpx.MockTransport(failing))
     assert outcome.error == "429 RATE_LIMITED"
     assert not outcome.success
+
+
+class FlakyBackend(FakeBackend):
+    def __init__(self, failures: int, status: int | None = None) -> None:
+        super().__init__()
+        self.failures = failures
+        self.status = status
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/chat" and self.failures:
+            self.failures -= 1
+            if self.status is not None:
+                return httpx.Response(self.status, json={"code": "RATE_LIMITED", "message": "slow"})
+            events = [
+                ("error", {"code": "LLM_UNAVAILABLE", "message": "busy"}),
+                ("done", {"session_id": "s1"}),
+            ]
+            return httpx.Response(
+                200, content=_sse(events), headers={"content-type": "text/event-stream"}
+            )
+        return super().__call__(request)
+
+
+def _retry_settings(retries: int) -> EvalSettings:
+    return replace(_settings(), max_retries=retries, backoff_s=2.0, delay_s=1.5)
+
+
+@pytest.mark.parametrize("status", [None, 429])
+async def test_retryable_failures_back_off_then_succeed(status: int | None) -> None:
+    backend = FlakyBackend(failures=2, status=status)
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    intent = Intent(id="r", turns=("dosa please",), diet="veg", expected_outcome="order")
+    [outcome] = await run_all(
+        [intent], _retry_settings(3), transport=httpx.MockTransport(backend), sleep=sleep
+    )
+    assert outcome.success, outcome.reason
+    assert outcome.attempts == 3
+    assert waits == [2.0, 4.0, 1.5]
+    assert summarize([outcome], None, None).retries == 2
+
+
+async def test_retries_stop_at_limit() -> None:
+    backend = FlakyBackend(failures=5)
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    intent = Intent(id="r", turns=("dosa please",), diet="veg")
+    [outcome] = await run_all(
+        [intent], _retry_settings(1), transport=httpx.MockTransport(backend), sleep=sleep
+    )
+    assert outcome.attempts == 2
+    assert outcome.error == "LLM_UNAVAILABLE"
+    assert waits == [2.0, 1.5]
+
+
+def test_backoff_is_capped() -> None:
+    settings = replace(_settings(), backoff_s=50.0)
+    assert [backoff_delay(settings, retry) for retry in range(3)] == [50.0, 100.0, 120.0]

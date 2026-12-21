@@ -97,7 +97,9 @@ CORE_TOOLS: tuple[ToolSpec, ...] = (
         "search_restaurants",
         "Find restaurants with dishes that are safe for the signed-in user's diet and allergens. "
         "Optional filters: query (dish, cuisine or name), city, cuisine, diet (can only tighten), "
-        "exclude_allergens, max_price per dish, min_rating, open_now, limit. " + VENDOR_TEXT_NOTE,
+        "exclude_allergens, max_price per dish, min_rating, min_spice_level (0-5), open_now, "
+        "limit. Restaurant and dish ids are dataset ids such as R001 and D0001. "
+        + VENDOR_TEXT_NOTE,
         SearchRestaurantsRequest,
         SearchRestaurantsResponse,
         _search,

@@ -26,7 +26,7 @@ seed:
 	cd backend && $(PY) -m app.seed
 
 dev-api:
-	cd backend && $(PY) -m uvicorn app.main:app --reload --port 8000
+	cd backend && $(PY) -m uvicorn --factory app.main:build_app --reload --port 8000
 
 dev-web:
 	cd frontend && npm run dev

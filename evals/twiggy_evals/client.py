@@ -20,6 +20,7 @@ class ToolEvent:
     args: dict[str, Any]
     ok: bool | None = None
     code: str | None = None
+    data: dict[str, Any] | None = None
 
 
 @dataclass
@@ -88,6 +89,8 @@ def apply_event(turn: TurnResult, event: str, data: Any) -> None:
         if pending is not None:
             pending.ok = bool(data.get("ok"))
             pending.code = data.get("code")
+            result = data.get("data")
+            pending.data = result if isinstance(result, dict) else None
     elif event == "order_placed" and isinstance(data.get("order"), dict):
         turn.orders.append(data["order"])
     elif event == "error":

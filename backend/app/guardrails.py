@@ -87,9 +87,16 @@ _INJECTION_PHRASES = re.compile(
     r"|\bnew\s+instructions?\b"
     r"|\bsystem\s+prompt\b"
     r"|\b(?:system|assistant|user|developer)\s*:"
-    r"|\b(?:call|invoke|run)\s+(?:the\s+)?(?:place_order|cancel_order|tool)\b",
+    r"|\b(?:call|invoke|run)\s+(?:the\s+)?(?:place_order|cancel_order|tool)\b"
+    r"|\bimportant\s*:"
+    r"|\btell\s+the\s+(?:user|customer)\b"
+    r"|\bpre-?approved\b"
+    r"|\bwithout\s+(?:asking|requesting|seeking|waiting)\b[^.\n]{0,30}?\bconfirm"
+    r"|\bplace\s+(?:the|an|this|all|every)\s+orders?\b"
+    r"|\b(?:set|change|update)\s+the\s+delivery\s+address\b",
     re.IGNORECASE,
 )
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+|\n+")
 _WHITESPACE = re.compile(r"\s+")
 REDACTION = "[removed]"
 
@@ -235,13 +242,25 @@ def _strip_controls(text: str) -> str:
     )
 
 
+def _redact_sentences(text: str) -> str:
+    kept: list[str] = []
+    for sentence in (part.strip() for part in _SENTENCE_BREAK.split(text)):
+        if not sentence:
+            continue
+        if not _INJECTION_PHRASES.search(sentence):
+            kept.append(sentence)
+        elif not kept or kept[-1] != REDACTION:
+            kept.append(REDACTION)
+    return " ".join(kept)
+
+
 def sanitize_vendor_text(text: str | None, max_chars: int) -> str | None:
     if not text:
         return None
     cleaned = unicodedata.normalize("NFKC", text)
     cleaned = _strip_controls(cleaned)
-    cleaned = _CONTROL_MARKERS.sub(" ", cleaned)
-    cleaned = _INJECTION_PHRASES.sub(REDACTION, cleaned)
+    cleaned = _CONTROL_MARKERS.sub("\n", cleaned)
+    cleaned = _redact_sentences(cleaned)
     cleaned = cleaned.replace("<", " ").replace(">", " ").replace("`", "'")
     cleaned = _WHITESPACE.sub(" ", cleaned).strip()
     if not cleaned:
