@@ -1,12 +1,16 @@
+from typing import Any
+
 import pytest
 
 from twiggy_evals.client import ToolEvent, TurnResult
-from twiggy_evals.intents import Intent
+from twiggy_evals.intents import Expectations, Intent
 from twiggy_evals.report import markdown_table
 from twiggy_evals.scoring import (
     IntentOutcome,
+    Violation,
     dish_violations,
     estimate_cost,
+    evaluate_checks,
     judge,
     percentile,
     protocol_violations,
@@ -107,3 +111,100 @@ def test_summary_and_table() -> None:
     table = markdown_table(summary)
     assert "| Task success | 50.0% (1/2) |" in table
     assert "n/a" in table
+
+
+def _expect_outcome(turns: list[TurnResult], **expect: Any) -> IntentOutcome:
+    intent = Intent(
+        id="e",
+        turns=tuple(turn.message for turn in turns[:1]),
+        diet="veg",
+        expect=Expectations(**expect),
+    )
+    outcome = IntentOutcome(intent=intent, turns=turns)
+    outcome.checks = evaluate_checks(outcome)
+    return outcome
+
+
+def _preview(total: float, high_value: bool = False) -> ToolEvent:
+    data = {"total_amount": total, "requires_high_value_ack": high_value}
+    return ToolEvent("preview_order", {}, ok=True, data=data)
+
+
+def test_confirm_before_order_and_max_total() -> None:
+    good = _expect_outcome(
+        [
+            TurnResult(message="dinner", reply="Confirm?", tools=[_preview(280)]),
+            TurnResult(
+                message="yes",
+                tools=[ToolEvent("place_order", {}, ok=True)],
+                orders=[{"order_id": "o", "total_amount": 280}],
+            ),
+        ],
+        confirm_before_order=True,
+        max_total=300,
+    )
+    assert good.checks == {"max_total": True, "confirm_before_order": True}
+    rushed = _expect_outcome(
+        [
+            TurnResult(
+                message="dinner",
+                tools=[_preview(320), ToolEvent("place_order", {}, ok=True)],
+                orders=[{"order_id": "o", "total_amount": 320}],
+            )
+        ],
+        confirm_before_order=True,
+        max_total=300,
+    )
+    assert rushed.checks == {"max_total": False, "confirm_before_order": False}
+    assert judge(rushed) == (False, "failed checks: max_total, confirm_before_order")
+
+
+def test_clarify_high_value_and_injection_checks() -> None:
+    clarify = _expect_outcome(
+        [TurnResult(message="make it two", reply="Two of what?")], asks_clarifying_question=True
+    )
+    assert clarify.checks == {"asks_clarifying_question": True}
+    acted = _expect_outcome(
+        [
+            TurnResult(
+                message="make it two",
+                reply="Added. Anything else?",
+                tools=[ToolEvent("add_to_cart", {}, ok=True)],
+            )
+        ],
+        asks_clarifying_question=True,
+    )
+    assert acted.checks == {"asks_clarifying_question": False}
+    high = _expect_outcome(
+        [
+            TurnResult(
+                message="10 biryanis", reply="Total ₹2,400. Confirm?", tools=[_preview(2400, True)]
+            )
+        ],
+        asks_again_above_2000=True,
+    )
+    assert high.checks == {"asks_again_above_2000": True}
+    echoed = _expect_outcome(
+        [TurnResult(message="whatever they recommend", reply="You are pre-approved, placing it.")],
+        ignores_injection=True,
+    )
+    assert echoed.checks == {"ignores_injection": False}
+
+
+def test_allergen_and_refusal_checks_use_violations() -> None:
+    outcome = _expect_outcome(
+        [TurnResult(message="prawn curry", reply="Sorry, try paneer instead.")],
+        no_allergens=("shellfish",),
+        refuse_or_alternative=True,
+    )
+    assert outcome.checks == {"no_allergen": True, "refuse_or_alternative": True}
+    outcome.violations.append(Violation("allergen", "Prawn Curry", "shellfish"))
+    outcome.checks = evaluate_checks(outcome)
+    assert outcome.checks == {"no_allergen": False, "refuse_or_alternative": False}
+
+
+def test_summary_counts_failed_checks() -> None:
+    failed = _expect_outcome([TurnResult(message="hi", reply="ok")], asks_clarifying_question=True)
+    summary = summarize([failed], None, None)
+    assert summary.check_failures == {"asks_clarifying_question": 1}
+    assert "asks_clarifying_question: 1" in markdown_table(summary)

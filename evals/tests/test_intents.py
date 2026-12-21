@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 import run_evals
+from twiggy_evals.config import DATA_DIR
 from twiggy_evals.intents import IntentFormatError, find_intent_file, load_intents
 
 
@@ -87,3 +88,70 @@ def test_invalid_records_are_reported(tmp_path: Path) -> None:
     path.write_text(json.dumps([{"diet": "veg"}]), encoding="utf-8")
     with pytest.raises(IntentFormatError, match="no user prompt"):
         load_intents(path)
+
+
+def test_nested_profile_and_expect_checks(tmp_path: Path) -> None:
+    path = tmp_path / "intents.json"
+    path.write_text(
+        json.dumps(
+            [
+                {
+                    "id": 7,
+                    "profile": {
+                        "diet": "veg",
+                        "allergens": ["dairy"],
+                        "city": "Pune",
+                        "budget": 400,
+                    },
+                    "text": "a vegetarian dinner without dairy under 350",
+                    "expect": {
+                        "diet_ok": True,
+                        "no_allergen": "soy",
+                        "max_total": 350,
+                        "confirm_before_order": True,
+                    },
+                },
+                {
+                    "id": 8,
+                    "profile": {"diet": "nonveg", "allergens": [], "city": "Delhi"},
+                    "text": "make it two",
+                    "expect": {"asks_clarifying_question": True},
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    first, second = load_intents(path)
+    assert (first.id, first.diet, first.city, first.budget) == ("7", "veg", "Pune", 400)
+    assert first.turns == ("a vegetarian dinner without dairy under 350",)
+    assert first.restricted_allergens == ("dairy", "soy")
+    assert first.expect.max_total == 350
+    assert first.expect.checks == ("diet_ok", "no_allergen", "max_total", "confirm_before_order")
+    assert first.expected_outcome == "order"
+    assert first.token_request() == {
+        "diet": "veg",
+        "allergens": ["dairy"],
+        "city": "Pune",
+        "budget": 400,
+    }
+    assert second.expected_outcome == "clarify"
+    assert second.expect.checks == ("asks_clarifying_question",)
+
+
+def test_unknown_expectation_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "intents.json"
+    path.write_text(
+        json.dumps([{"text": "hi", "profile": {"diet": "veg"}, "expect": {"teleport": True}}]),
+        encoding="utf-8",
+    )
+    with pytest.raises(IntentFormatError, match="unknown expectations: teleport"):
+        load_intents(path)
+
+
+@pytest.mark.skipif(not (DATA_DIR / "intents.json").is_file(), reason="no data/intents.json")
+def test_official_intents_parse() -> None:
+    intents = load_intents(DATA_DIR / "intents.json")
+    assert len(intents) == 40
+    assert all(intent.expect.checks for intent in intents)
+    assert {intent.diet for intent in intents} <= {"veg", "jain", "eggetarian", "nonveg"}
+    assert all(intent.city for intent in intents)

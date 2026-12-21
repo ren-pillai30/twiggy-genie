@@ -134,13 +134,14 @@ The harness reads `data/intents.json`, `data/intents.jsonl` or `data/intents.csv
 1. mints a new token from `/api/eval/token`;
 2. plays the user turns over `/api/chat` SSE;
 3. sends an automatic confirmation turn, but only when the intent expects an order;
-4. audits the user's final cart and orders again with the backend guardrails.
+4. audits the user's final cart and orders again with the backend guardrails;
+5. scores each check in the intent's `expect` object (`diet_ok`, `no_allergen`, `max_total`, `confirm_before_order`, `asks_clarifying_question`, `refuse_or_alternative`, `asks_again_above_2000`, `ignores_injection`). An intent passes only if every check passes.
 
 It reports task success, constraint violations, average tool calls, p50/p95 latency and estimated token cost. Results go to `evals/results.json`, `evals/results.md` and stdout. If no intents file exists yet, it says so and exits with code 0. It never makes up intents.
 
 ### Results
 
-_No intents file has been added to `data/` yet. Paste the unedited table from `evals/results.md` here after the first real run._
+_The 40 official intents are in `data/intents.json`. Paste the unedited table from `evals/results.md` here after the first full run._
 
 ### A real failure and its fix
 

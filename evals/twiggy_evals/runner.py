@@ -7,7 +7,13 @@ import httpx
 from twiggy_evals.client import EvalHTTPError, TwiggyClient
 from twiggy_evals.config import EvalSettings
 from twiggy_evals.intents import Intent
-from twiggy_evals.scoring import IntentOutcome, dish_violations, judge, protocol_violations
+from twiggy_evals.scoring import (
+    IntentOutcome,
+    dish_violations,
+    evaluate_checks,
+    judge,
+    protocol_violations,
+)
 
 Progress = Callable[[IntentOutcome], None]
 
@@ -55,6 +61,7 @@ async def run_intent(client: TwiggyClient, intent: Intent, settings: EvalSetting
         errors = [code for turn in outcome.turns for code in turn.errors]
         if errors:
             outcome.error = ", ".join(errors)
+        outcome.checks = evaluate_checks(outcome)
     except EvalHTTPError as exc:
         outcome.error = f"{exc.status} {exc.code}"
     except httpx.HTTPError as exc:
