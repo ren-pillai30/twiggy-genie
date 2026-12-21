@@ -13,7 +13,7 @@ Diet, allergen, opening-hour, cart-conflict and high-value rules are enforced in
 | Surface | URL |
 | --- | --- |
 | Web app | _to be added after deployment_ |
-| API (OpenAPI docs at `/docs`) | _to be added after deployment_ |
+| API (OpenAPI docs at `/docs` outside production) | _to be added after deployment_ |
 | MCP endpoint | _to be added after deployment_ `/mcp` |
 | Health | _to be added after deployment_ `/health` |
 
@@ -101,7 +101,23 @@ backend/.venv/bin/pip install -r backend/requirements-dev.txt
 
 On Windows, use `.venv\Scripts\` in place of `.venv/bin/`.
 
-In production the frontend reads the API origin from `VITE_API_BASE_URL`. That origin must be listed in the backend's `ALLOWED_ORIGINS`.
+Environment variables set in the shell or by the host override `backend/.env`. Check which `DATABASE_URL` is active before running `migrate` or `seed`.
+
+### Production
+
+Start the API with the app factory, after migrating and seeding the target database:
+
+```bash
+cd backend
+alembic upgrade head
+python -m app.seed
+uvicorn --factory app.main:build_app --host 0.0.0.0 --port "${PORT:-8000}"
+```
+
+- `GET /health` runs `SELECT 1` and returns `{"status": "ok", "database": "ok"}`. Use it as the platform health check.
+- Required: `DATABASE_URL` (Neon `postgresql+asyncpg://…?sslmode=require`; a plain `postgresql://` URL is converted), `JWT_SECRET` (32+ bytes, or startup fails), `ALLOWED_ORIGINS` (the web app's origin, never `*`), `MCP_ALLOWED_HOSTS` (the API's public `host:*`), `LLM_API_KEY` and `LLM_MODEL`.
+- Set `ENVIRONMENT=production`. This turns off `/docs` and `/openapi.json` and turns on HSTS.
+- Build the frontend with `VITE_API_BASE_URL` set to the API origin (`npm run build`, output in `frontend/dist`).
 
 ### Verification
 
@@ -179,7 +195,13 @@ Full 40-intent run against a local API seeded from `data/`, using `python evals/
 
 ### A real failure and its fix
 
-_To be written from the first real eval run: the failing intent, the trace in `evals/results.json`, the root cause and the change that fixed it._
+**Symptom.** The first full 40-intent run printed `Task success | 2.5% (True/40)`, while the per-intent log showed 36 `PASS` lines.
+
+**Root cause.** In `summarize()` (`evals/twiggy_evals/scoring.py`), the loop that counts failed expectation checks reused the name `passed` (`for name, passed in outcome.checks.items()`). That overwrote the pass total computed just above it with the boolean of the last check. Every per-intent result in `evals/results.json` was correct. Only the aggregate row was wrong.
+
+**Fix.** The loop variable is now `check_ok`. A regression test, `test_summary_success_rate_ignores_check_results`, asserts that 2 passes out of 3 render as `66.7% (2/3)`. The full sweep was rerun, and the table above comes from that rerun (commit `6407fdd`).
+
+**Found in the same session.** `make dev-api` and this README started the server with `uvicorn app.main:app`, but `app.main` only exposes the `build_app()` factory, so uvicorn exited with `Attribute "app" not found`. Both now use `uvicorn --factory app.main:build_app` (commit `58e8d23`).
 
 ## Bonus features
 
