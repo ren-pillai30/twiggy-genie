@@ -208,3 +208,14 @@ def test_summary_counts_failed_checks() -> None:
     summary = summarize([failed], None, None)
     assert summary.check_failures == {"asks_clarifying_question": 1}
     assert "asks_clarifying_question: 1" in markdown_table(summary)
+
+
+def test_summary_success_rate_ignores_check_results() -> None:
+    passing = _expect_outcome(
+        [TurnResult(message="hi", reply="Which one?")], asks_clarifying_question=True
+    )
+    passing.success = True
+    failing = _expect_outcome([TurnResult(message="hi", reply="ok")], asks_clarifying_question=True)
+    summary = summarize([passing, passing, failing], None, None)
+    assert summary.passed == 2
+    assert "66.7% (2/3)" in markdown_table(summary)

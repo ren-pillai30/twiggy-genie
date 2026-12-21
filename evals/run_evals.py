@@ -18,12 +18,25 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--concurrency", type=int, default=5)
     parser.add_argument("--limit", type=int, default=None, help="Run only the first N intents")
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
+    parser.add_argument(
+        "--delay", type=float, default=0.0, help="Seconds to wait after each intent"
+    )
+    parser.add_argument(
+        "--retries",
+        type=int,
+        default=3,
+        help="Retries per intent on LLM_UNAVAILABLE or HTTP 429",
+    )
+    parser.add_argument(
+        "--backoff", type=float, default=10.0, help="Base seconds for exponential retry backoff"
+    )
     return parser.parse_args(argv)
 
 
 def _progress(outcome: IntentOutcome) -> None:
     mark = "PASS" if outcome.success else "FAIL"
-    print(f"[{mark}] {outcome.intent.id}: {outcome.reason}", flush=True)
+    retried = f" (attempts: {outcome.attempts})" if outcome.attempts > 1 else ""
+    print(f"[{mark}] {outcome.intent.id}: {outcome.reason}{retried}", flush=True)
 
 
 async def _reachable(base_url: str) -> bool:
@@ -55,7 +68,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{source.name} contains no intents. Nothing to evaluate.")
         return 0
     settings = EvalSettings.from_env(
-        base_url=args.base_url, concurrency=args.concurrency, limit=args.limit
+        base_url=args.base_url,
+        concurrency=args.concurrency,
+        limit=args.limit,
+        delay_s=args.delay,
+        max_retries=args.retries,
+        backoff_s=args.backoff,
     )
     if not asyncio.run(_reachable(settings.base_url)):
         print(f"API at {settings.base_url} is not healthy; start it first.", file=sys.stderr)

@@ -30,6 +30,8 @@ class IntentOutcome:
     reason: str = ""
     final_cart_total: float = 0.0
     checks: dict[str, bool] = field(default_factory=dict)
+    http_status: int | None = None
+    attempts: int = 1
 
     @property
     def tool_calls(self) -> int:
@@ -210,6 +212,7 @@ class Summary:
     violation_kinds: dict[str, int]
     check_failures: dict[str, int]
     errors: int
+    retries: int
     avg_tool_calls: float
     turn_p50_ms: float
     turn_p95_ms: float
@@ -232,8 +235,8 @@ def summarize(
             kinds[violation.kind] = kinds.get(violation.kind, 0) + 1
     check_failures: dict[str, int] = {}
     for outcome in outcomes:
-        for name, passed in outcome.checks.items():
-            if not passed:
+        for name, check_ok in outcome.checks.items():
+            if not check_ok:
                 check_failures[name] = check_failures.get(name, 0) + 1
     turn_latencies = [turn.latency_ms for outcome in outcomes for turn in outcome.turns]
     intent_latencies = [outcome.latency_ms for outcome in outcomes if outcome.turns]
@@ -248,6 +251,7 @@ def summarize(
         violation_kinds=dict(sorted(kinds.items())),
         check_failures=dict(sorted(check_failures.items())),
         errors=sum(outcome.error is not None for outcome in outcomes),
+        retries=sum(outcome.attempts - 1 for outcome in outcomes),
         avg_tool_calls=sum(o.tool_calls for o in outcomes) / total if total else 0.0,
         turn_p50_ms=percentile(turn_latencies, 50),
         turn_p95_ms=percentile(turn_latencies, 95),

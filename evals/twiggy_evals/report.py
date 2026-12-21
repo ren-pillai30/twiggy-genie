@@ -20,6 +20,7 @@ def markdown_table(summary: Summary) -> str:
         ("Constraint violations", f"{summary.violations} ({kinds})"),
         ("Failed expectation checks", checks),
         ("Errors", str(summary.errors)),
+        ("Retries (LLM_UNAVAILABLE / HTTP 429)", str(summary.retries)),
         ("Avg tool calls / intent", f"{summary.avg_tool_calls:.2f}"),
         ("Turn latency p50 / p95", f"{summary.turn_p50_ms:.0f} ms / {summary.turn_p95_ms:.0f} ms"),
         (
@@ -55,6 +56,7 @@ def outcome_record(outcome: IntentOutcome) -> dict[str, Any]:
         "success": outcome.success,
         "reason": outcome.reason,
         "error": outcome.error,
+        "attempts": outcome.attempts,
         "tool_calls": outcome.tool_calls,
         "latency_ms": round(outcome.latency_ms, 1),
         "prompt_tokens": outcome.prompt_tokens,

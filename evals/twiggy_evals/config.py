@@ -78,6 +78,10 @@ OUTCOME_ALIASES: dict[str, str] = {
     "answer": "info",
 }
 
+RETRYABLE_ERROR_CODES = frozenset({"LLM_UNAVAILABLE", "RATE_LIMITED"})
+RETRYABLE_HTTP_STATUS = 429
+MAX_BACKOFF_S = 120.0
+
 VALID_DIETS = frozenset({"veg", "jain", "eggetarian", "nonveg"})
 DIET_ALIASES: dict[str, str] = {
     "vegetarian": "veg",
@@ -111,10 +115,20 @@ class EvalSettings:
     confirm_message: str
     input_price_per_mtok: float | None
     output_price_per_mtok: float | None
+    delay_s: float = 0.0
+    max_retries: int = 0
+    backoff_s: float = 0.0
 
     @classmethod
     def from_env(
-        cls, *, base_url: str | None, concurrency: int, limit: int | None
+        cls,
+        *,
+        base_url: str | None,
+        concurrency: int,
+        limit: int | None,
+        delay_s: float = 0.0,
+        max_retries: int = 0,
+        backoff_s: float = 0.0,
     ) -> "EvalSettings":
         return cls(
             base_url=(base_url or os.environ.get("EVAL_BASE_URL", "http://localhost:8000")).rstrip(
@@ -129,4 +143,7 @@ class EvalSettings:
             ),
             input_price_per_mtok=_optional_float("EVAL_INPUT_PRICE_PER_MTOK"),
             output_price_per_mtok=_optional_float("EVAL_OUTPUT_PRICE_PER_MTOK"),
+            delay_s=max(0.0, delay_s),
+            max_retries=max(0, max_retries),
+            backoff_s=max(0.0, backoff_s),
         )
