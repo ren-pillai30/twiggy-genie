@@ -71,4 +71,3 @@ def current_user_id() -> uuid.UUID:
     if user_id is None:
         raise AuthenticationFailed("Authentication required.")
     return user_id
-
