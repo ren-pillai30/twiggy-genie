@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from typing import Any, TypeVar, cast
 
+from limits import parse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
@@ -26,3 +27,10 @@ def configure(settings: Settings) -> None:
 
 def limit(scope: str) -> Callable[[F], F]:
     return cast(Callable[[F], F], limiter.limit(lambda: _limits[scope]))
+
+
+def hit(scope: str, key: str) -> bool:
+    if not limiter.enabled:
+        return True
+    allowed: bool = limiter.limiter.hit(parse(_limits[scope]), scope, key)
+    return allowed
