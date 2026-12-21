@@ -84,6 +84,8 @@ from app.schemas import (
     OrderOut,
     PlaceOrderRequest,
     PreviewOrderResponse,
+    PublicGroupDish,
+    PublicGroupMenu,
     PublicGroupOrderOut,
     RestaurantSummary,
     SearchRestaurantsRequest,
@@ -769,6 +771,38 @@ class CommerceService:
 
     async def public_group_order(self, share_code: str) -> PublicGroupOrderOut:
         return await self._group_payload(await self._group(GroupOrder.share_code == share_code))
+
+    async def public_group_menu(self, share_code: str) -> PublicGroupMenu:
+        group = await self._group(GroupOrder.share_code == share_code)
+        restaurant = await self._restaurant(group.restaurant_id)
+        host = await self.session.get(User, group.host_user_id)
+        if host is None:
+            raise NotFound("Group order not found.")
+        dishes = (
+            await self.session.scalars(
+                select(Dish)
+                .where(Dish.restaurant_id == restaurant.id, Dish.is_available.is_(True))
+                .order_by(Dish.category, Dish.price, Dish.name)
+            )
+        ).all()
+        safe = self._safe_dishes(dishes, self._diets(host), host.allergens)
+        return PublicGroupMenu(
+            share_code=group.share_code,
+            restaurant_name=restaurant.name,
+            status=GroupOrderStatus(group.status),
+            dishes=[
+                PublicGroupDish(
+                    id=dish.id,
+                    name=dish.name,
+                    price=presenters.money(dish.price),
+                    diet_type=dish.diet_type,
+                    is_jain=dish.is_jain,
+                    category=dish.category,
+                    untrusted_vendor_description=self._describe(dish.description),
+                )
+                for dish in safe
+            ],
+        )
 
     async def add_group_item(
         self, share_code: str, request: GroupItemRequest

@@ -10,6 +10,7 @@ from app.schemas import (
     CreateGroupOrderRequest,
     GroupItemRequest,
     GroupOrderOut,
+    PublicGroupMenu,
     PublicGroupOrderOut,
 )
 
@@ -40,6 +41,14 @@ async def view_public_group_order(
     request: Request, share_code: ShareCode, service: Service
 ) -> PublicGroupOrderOut:
     return await service.public_group_order(share_code)
+
+
+@public_router.get("/{share_code}/menu", response_model=PublicGroupMenu)
+@limit("public")
+async def view_public_group_menu(
+    request: Request, share_code: ShareCode, service: Service
+) -> PublicGroupMenu:
+    return await service.public_group_menu(share_code)
 
 
 @public_router.post("/{share_code}/items", response_model=PublicGroupOrderOut)

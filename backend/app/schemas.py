@@ -246,6 +246,23 @@ class PublicGroupOrderOut(BaseModel):
     subtotal: Money
 
 
+class PublicGroupDish(BaseModel):
+    id: uuid.UUID
+    name: str
+    price: Money
+    diet_type: str
+    is_jain: bool
+    category: str | None
+    untrusted_vendor_description: str | None
+
+
+class PublicGroupMenu(BaseModel):
+    share_code: str
+    restaurant_name: str
+    status: GroupOrderStatus
+    dishes: list[PublicGroupDish]
+
+
 class GroupOrderOut(PublicGroupOrderOut):
     id: uuid.UUID
 

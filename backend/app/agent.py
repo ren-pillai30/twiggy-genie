@@ -10,7 +10,7 @@ from app.auth import bind_user
 from app.commerce import Clock
 from app.config import Settings
 from app.enums import ChatRole
-from app.llm import LLMClient, LLMError, LLMMessage, TextDelta, ToolCall
+from app.llm import LLMClient, LLMError, LLMMessage, TextDelta, ToolCall, Usage
 from app.prompts import SYSTEM_PROMPT, dynamic_context
 from app.schemas import ChatHistoryItem, ToolResult
 from app.tools import AGENT_TOOLS, ServiceFactory, ToolRunner, ToolSpec, failure
@@ -37,6 +37,8 @@ class TurnState:
     previewed: str | None = None
     placed: bool = False
     text: str = ""
+    prompt_tokens: int = 0
+    output_tokens: int = 0
     records: list[ChatHistoryItem] = field(default_factory=list)
 
 
@@ -112,6 +114,7 @@ class GenieAgent:
         messages: Sequence[LLMMessage],
         tools: Sequence[ToolSpec],
         emit: Emit,
+        state: TurnState,
     ) -> tuple[str, list[ToolCall]]:
         retries = self.settings.llm_max_retries
         for attempt in range(retries + 1):
@@ -126,6 +129,9 @@ class GenieAgent:
                         streamed = True
                         text.append(item.text)
                         await emit("token", {"text": item.text})
+                    elif isinstance(item, Usage):
+                        state.prompt_tokens += item.prompt_tokens
+                        state.output_tokens += item.output_tokens
                     else:
                         calls.append(item)
                 return "".join(text), calls
@@ -203,7 +209,7 @@ class GenieAgent:
         for _ in range(self.settings.agent_max_tool_calls + 1):
             can_use_tools = state.tool_calls < self.settings.agent_max_tool_calls
             tools = self.tools if can_use_tools else ()
-            text, calls = await self._complete(context, messages, tools, emit)
+            text, calls = await self._complete(context, messages, tools, emit, state)
             if not calls or not tools:
                 state.text = text
                 return
@@ -277,5 +283,9 @@ class GenieAgent:
                 "session_id": str(session_id),
                 "tool_calls": state.tool_calls,
                 "awaiting_confirmation": state.previewed is not None and not state.placed,
+                "usage": {
+                    "prompt_tokens": state.prompt_tokens,
+                    "output_tokens": state.output_tokens,
+                },
             },
         )

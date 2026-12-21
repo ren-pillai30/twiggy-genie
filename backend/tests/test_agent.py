@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from app.agent import GenieAgent
 from app.auth import bind_user, decode_access_token
 from app.config import Settings
-from app.llm import LLMError
+from app.llm import LLMError, TextDelta, Usage
 from app.models import Order
 from app.weather import OPEN_METEO_FORECAST_URL, Weather, WeatherClient
 from tests.conftest import Catalog, FrozenClock, TokenFactory, make_settings
@@ -329,3 +329,15 @@ async def test_turns_run_concurrently_for_different_users(
     second = Harness(app, await _user(eval_user), FakeLLM(steps=[text("two")], delay=0.01))
     results = await asyncio.gather(first.turn("a"), second.turn("b"))
     assert [named(events, "token")[0]["text"] for events in results] == ["one", "two"]
+
+
+async def test_done_event_reports_token_usage(app: FastAPI, eval_user: TokenFactory) -> None:
+    llm = FakeLLM(
+        steps=[
+            [call("view_cart"), Usage(prompt_tokens=120, output_tokens=8)],
+            [TextDelta("Cart is empty."), Usage(prompt_tokens=150, output_tokens=12)],
+        ]
+    )
+    harness = Harness(app, await _user(eval_user), llm)
+    events = await harness.turn("what is in my cart")
+    assert named(events, "done")[0]["usage"] == {"prompt_tokens": 270, "output_tokens": 20}

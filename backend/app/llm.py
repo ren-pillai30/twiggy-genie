@@ -46,7 +46,13 @@ class LLMMessage:
     tool_result: dict[str, Any] | None = None
 
 
-StreamItem = TextDelta | ToolCall
+@dataclass(frozen=True)
+class Usage:
+    prompt_tokens: int
+    output_tokens: int
+
+
+StreamItem = TextDelta | ToolCall | Usage
 
 
 class LLMClient(Protocol):
@@ -163,7 +169,13 @@ class GeminiClient:
             stream = await self.client.aio.models.generate_content_stream(
                 model=self.model, contents=_contents(messages, context), config=config
             )
+            usage: Usage | None = None
             async for chunk in stream:
+                if chunk.usage_metadata is not None:
+                    usage = Usage(
+                        prompt_tokens=chunk.usage_metadata.prompt_token_count or 0,
+                        output_tokens=chunk.usage_metadata.candidates_token_count or 0,
+                    )
                 for candidate in chunk.candidates or []:
                     for part in (candidate.content.parts if candidate.content else None) or []:
                         if part.function_call is not None and part.function_call.name:
@@ -175,6 +187,8 @@ class GeminiClient:
                             )
                         elif part.text and not part.thought:
                             yield TextDelta(part.text)
+            if usage is not None:
+                yield usage
         except genai_errors.APIError as exc:
             raise LLMError(f"Language model error ({exc.code}).", status=exc.code) from exc
         except TimeoutError as exc:

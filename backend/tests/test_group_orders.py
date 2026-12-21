@@ -83,3 +83,25 @@ async def test_group_order_is_host_only(
     checkout = await client.post(f"/api/group-orders/{group['id']}/checkout", headers=stranger)
     assert checkout.status_code == 404
     assert (await client.get("/api/public/group-orders/unknown-code-xyz")).status_code == 404
+
+
+async def test_public_group_menu_lists_only_host_safe_dishes(
+    client: AsyncClient, catalog: Catalog, eval_user: TokenFactory
+) -> None:
+    restaurant = await catalog.restaurant(name="Thali Hub")
+    await catalog.dish(restaurant, name="Veg Pulao", price=Decimal("150.00"))
+    await catalog.dish(restaurant, name="Paneer Butter Masala")
+    await catalog.dish(restaurant, name="Egg Curry", diet_type="eggetarian")
+    await catalog.dish(restaurant, name="Sold Out Dal", is_available=False)
+    host = await eval_user(diet="veg", allergens=["dairy"])
+    group = (
+        await client.post(
+            "/api/group-orders", json={"restaurant_id": str(restaurant.id)}, headers=host
+        )
+    ).json()
+    menu = await client.get(f"/api/public/group-orders/{group['share_code']}/menu")
+    assert menu.status_code == 200
+    body = menu.json()
+    assert set(body) == {"share_code", "restaurant_name", "status", "dishes"}
+    assert [dish["name"] for dish in body["dishes"]] == ["Veg Pulao"]
+    assert body["dishes"][0]["price"] == 150.0
