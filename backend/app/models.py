@@ -95,6 +95,7 @@ class Restaurant(Base):
     open_time: Mapped[time | None]
     close_time: Mapped[time | None]
     avg_prep_time_min: Mapped[int | None] = mapped_column(Integer)
+    price_band: Mapped[int | None] = mapped_column(Integer)
     description: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
@@ -122,6 +123,8 @@ class Dish(Base):
     allergens: Mapped[list[str]] = mapped_column(default=list)
     category: Mapped[str | None] = mapped_column(String(80))
     prep_time_min: Mapped[int | None] = mapped_column(Integer)
+    spice_level: Mapped[int | None] = mapped_column(Integer)
+    rating: Mapped[float | None] = mapped_column(Float)
     is_available: Mapped[bool] = mapped_column(Boolean, default=True)
 
     restaurant: Mapped[Restaurant] = relationship(back_populates="dishes")
