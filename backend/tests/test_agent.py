@@ -81,7 +81,7 @@ async def test_preview_and_place_cannot_share_a_turn(
     dish = await catalog.dish(restaurant, name="Veg Thali", price=Decimal("250.00"))
     llm = FakeLLM(
         steps=[
-            [call("add_to_cart", dish_id=str(dish.id))],
+            [call("add_to_cart", dish_id=dish.external_id)],
             [call("preview_order")],
             lambda messages: [
                 call("place_order", confirmation_id=last_tool_data(messages)["confirmation_id"])
@@ -117,7 +117,7 @@ async def test_place_requires_pending_and_matching_confirmation(
     assert named(first, "tool_result")[0]["code"] == "CONFIRMATION_NOT_PENDING"
 
     llm.steps = [
-        [call("add_to_cart", dish_id=str(dish.id))],
+        [call("add_to_cart", dish_id=dish.external_id)],
         [call("preview_order")],
         text("Preview ready."),
     ]
@@ -210,14 +210,14 @@ async def test_history_and_cart_context_support_follow_up_edits(
     restaurant = await catalog.restaurant(name="Paratha House")
     dish = await catalog.dish(restaurant, name="Aloo Paratha", price=Decimal("90.00"))
     llm = FakeLLM(
-        steps=[[call("add_to_cart", dish_id=str(dish.id))], text("Added one Aloo Paratha.")]
+        steps=[[call("add_to_cart", dish_id=dish.external_id)], text("Added one Aloo Paratha.")]
     )
     harness = Harness(app, await _user(eval_user), llm)
     first = await harness.turn("one aloo paratha please")
     assert named(first, "cart_updated")[0]["cart"]["item_count"] == 1
 
     llm.steps = [
-        [call("add_to_cart", dish_id=str(dish.id), quantity=2, set_quantity=True)],
+        [call("add_to_cart", dish_id=dish.external_id, quantity=2, set_quantity=True)],
         text("Done, two now."),
     ]
     second = await harness.turn("make it two")
@@ -227,7 +227,7 @@ async def test_history_and_cart_context_support_follow_up_edits(
         ("assistant", "Added one Aloo Paratha."),
         ("user", "make it two"),
     ]
-    assert f"1 x Aloo Paratha (dish_id {dish.id})" in replay.context
+    assert f"1 x Aloo Paratha (dish_id {dish.external_id})" in replay.context
     assert named(second, "cart_updated")[0]["cart"]["item_count"] == 2
 
 
@@ -239,7 +239,7 @@ async def test_dynamic_context_has_time_weather_and_favourites(
     user_id = await _user(eval_user, diet="veg", allergens=["peanut"], budget=400)
     llm = FakeLLM(
         steps=[
-            [call("add_to_cart", dish_id=str(dish.id), quantity=3)],
+            [call("add_to_cart", dish_id=dish.external_id, quantity=3)],
             [call("preview_order")],
             text("Preview."),
         ]

@@ -70,7 +70,7 @@ class Catalog:
     async def restaurant(self, **overrides: Any) -> Restaurant:
         number = next(self.counter)
         values: dict[str, Any] = {
-            "external_id": f"r-{uuid.uuid4().hex}",
+            "external_id": f"R-{uuid.uuid4().hex[:12]}",
             "name": f"Kitchen {number}",
             "city": TEST_CITY,
             "lat": 12.9716,
@@ -90,7 +90,7 @@ class Catalog:
     async def dish(self, restaurant: Restaurant, **overrides: Any) -> Dish:
         number = next(self.counter)
         values: dict[str, Any] = {
-            "external_id": f"d-{uuid.uuid4().hex}",
+            "external_id": f"D-{uuid.uuid4().hex[:12]}",
             "restaurant_id": restaurant.id,
             "name": f"Plain Rice {number}",
             "price": Decimal("200.00"),

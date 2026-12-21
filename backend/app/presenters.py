@@ -20,7 +20,7 @@ def money(value: Decimal) -> Decimal:
 def cart_line(dish: Dish, quantity: int) -> CartLine:
     unit_price = money(dish.price)
     return CartLine(
-        dish_id=dish.id,
+        dish_id=dish.external_id,
         name=dish.name,
         unit_price=unit_price,
         quantity=quantity,
@@ -67,12 +67,13 @@ def restaurant_summary(
 ) -> RestaurantSummary:
     prices = [dish.price for dish in safe_dishes]
     return RestaurantSummary(
-        id=restaurant.id,
+        id=restaurant.external_id,
         name=restaurant.name,
         city=restaurant.city,
         area=restaurant.area,
         cuisines=list(restaurant.cuisines),
         rating=restaurant.rating,
+        price_band=restaurant.price_band,
         is_open_now=is_open_now,
         open_time=_clock(restaurant.open_time),
         close_time=_clock(restaurant.close_time),
@@ -86,7 +87,7 @@ def restaurant_summary(
 
 def menu_dish(dish: Dish, *, safe: bool, reasons: list[str], description: str | None) -> MenuDish:
     return MenuDish(
-        id=dish.id,
+        id=dish.external_id,
         name=dish.name,
         price=money(dish.price),
         diet_type=dish.diet_type,
@@ -94,6 +95,8 @@ def menu_dish(dish: Dish, *, safe: bool, reasons: list[str], description: str | 
         allergens=list(dish.allergens),
         category=dish.category,
         prep_time_min=dish.prep_time_min,
+        spice_level=dish.spice_level,
+        rating=dish.rating,
         is_available=dish.is_available,
         safe_for_user=safe,
         blocked_reasons=reasons,
@@ -101,10 +104,10 @@ def menu_dish(dish: Dish, *, safe: bool, reasons: list[str], description: str | 
     )
 
 
-def order_out(order: Order, *, can_cancel: bool) -> OrderOut:
+def order_out(order: Order, *, restaurant_ref: str, can_cancel: bool) -> OrderOut:
     return OrderOut(
         order_id=order.id,
-        restaurant_id=order.restaurant_id,
+        restaurant_id=restaurant_ref,
         restaurant_name=order.restaurant_name,
         items=[CartLine.model_validate(item) for item in order.items],
         subtotal=money(order.subtotal),

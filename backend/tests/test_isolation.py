@@ -33,7 +33,7 @@ async def test_other_user_cannot_use_confirmation(
     restaurant = await catalog.restaurant()
     dish = await catalog.dish(restaurant, price=Decimal("120.00"))
     for headers in (alice, bob):
-        await client.post("/api/cart/items", json={"dish_id": str(dish.id)}, headers=headers)
+        await client.post("/api/cart/items", json={"dish_id": dish.external_id}, headers=headers)
     preview = await client.post("/api/orders/preview", headers=alice)
     stolen = await client.post(
         "/api/orders", json={"confirmation_id": preview.json()["confirmation_id"]}, headers=bob
@@ -49,9 +49,9 @@ async def test_carts_are_isolated(
     bob = await eval_user()
     restaurant = await catalog.restaurant()
     dish = await catalog.dish(restaurant)
-    await client.post("/api/cart/items", json={"dish_id": str(dish.id)}, headers=alice)
+    await client.post("/api/cart/items", json={"dish_id": dish.external_id}, headers=alice)
     assert (await client.get("/api/cart", headers=bob)).json()["items"] == []
-    removal = await client.delete(f"/api/cart/items/{dish.id}", headers=bob)
+    removal = await client.delete(f"/api/cart/items/{dish.external_id}", headers=bob)
     assert removal.status_code == 404
     assert len((await client.get("/api/cart", headers=alice)).json()["items"]) == 1
 

@@ -2,7 +2,7 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, Path, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,6 +10,7 @@ from app.auth import bind_user, decode_access_token
 from app.commerce import CommerceService
 from app.config import Settings
 from app.errors import AuthenticationFailed
+from app.schemas import CATALOG_REF_PATTERN, MAX_DISH_REF, MAX_RESTAURANT_REF
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -48,3 +49,9 @@ async def authenticate(
 Service = Annotated[CommerceService, Depends(get_service)]
 CurrentUserId = Annotated[uuid.UUID, Depends(authenticate)]
 AUTHENTICATED = [Depends(authenticate)]
+RestaurantRefPath = Annotated[
+    str, Path(min_length=1, max_length=MAX_RESTAURANT_REF, pattern=CATALOG_REF_PATTERN)
+]
+DishRefPath = Annotated[
+    str, Path(min_length=1, max_length=MAX_DISH_REF, pattern=CATALOG_REF_PATTERN)
+]

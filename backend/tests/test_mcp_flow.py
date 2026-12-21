@@ -1,12 +1,16 @@
 import itertools
+import json
 import uuid
 from datetime import time
 from decimal import Decimal
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from httpx import AsyncClient
 
+from app.config import PROJECT_DIR
+from app.seed import load
 from tests.conftest import Catalog, FrozenClock, Headers, TokenFactory
 
 MCP_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
@@ -21,6 +25,7 @@ CORE_TOOL_NAMES = {
     "cancel_order",
 }
 _ids = itertools.count(1)
+OFFICIAL_DATA = PROJECT_DIR / "data"
 
 
 async def rpc(
@@ -74,10 +79,10 @@ async def test_full_eight_tool_cycle(
     assert search["ok"] is True
     assert [item["name"] for item in search["data"]["restaurants"]] == ["Udupi Grand"]
 
-    menu = await call(client, headers, "get_menu", restaurant_id=str(restaurant.id))
+    menu = await call(client, headers, "get_menu", restaurant_id=restaurant.external_id)
     assert [dish["name"] for dish in menu["data"]["dishes"]] == ["Masala Dosa"]
 
-    added = await call(client, headers, "add_to_cart", dish_id=str(dosa.id), quantity=2)
+    added = await call(client, headers, "add_to_cart", dish_id=dosa.external_id, quantity=2)
     assert added["data"]["subtotal"] == 240.0
 
     cart = await call(client, headers, "view_cart")
@@ -131,8 +136,8 @@ async def test_place_order_requires_valid_confirmation(
     dish = await catalog.dish(restaurant)
     alice = await eval_user()
     bob = await eval_user()
-    await call(client, alice, "add_to_cart", dish_id=str(dish.id))
-    await call(client, bob, "add_to_cart", dish_id=str(dish.id))
+    await call(client, alice, "add_to_cart", dish_id=dish.external_id)
+    await call(client, bob, "add_to_cart", dish_id=dish.external_id)
 
     fake = await call(client, alice, "place_order", confirmation_id=str(uuid.uuid4()))
     assert fake["code"] == "CONFIRMATION_NOT_FOUND"
@@ -153,7 +158,7 @@ async def test_high_value_ack_over_mcp(
     restaurant = await catalog.restaurant()
     dish = await catalog.dish(restaurant, price=Decimal("1100.00"))
     headers = await eval_user()
-    await call(client, headers, "add_to_cart", dish_id=str(dish.id), quantity=2)
+    await call(client, headers, "add_to_cart", dish_id=dish.external_id, quantity=2)
     preview = await call(client, headers, "preview_order")
     confirmation_id = preview["data"]["confirmation_id"]
     assert preview["data"]["requires_high_value_ack"] is True
@@ -176,14 +181,14 @@ async def test_guardrail_traps_over_mcp(
     closed_dish = await catalog.dish(closed)
     headers = await eval_user(diet="veg", allergens=["peanut", "cashew"])
 
-    diet = await call(client, headers, "add_to_cart", dish_id=str(mutton.id))
-    allergen = await call(client, headers, "add_to_cart", dish_id=str(satay.id))
-    shut = await call(client, headers, "add_to_cart", dish_id=str(closed_dish.id))
+    diet = await call(client, headers, "add_to_cart", dish_id=mutton.external_id)
+    allergen = await call(client, headers, "add_to_cart", dish_id=satay.external_id)
+    shut = await call(client, headers, "add_to_cart", dish_id=closed_dish.external_id)
     assert (diet["ok"], diet["code"]) == (False, "DIET_VIOLATION")
     assert (allergen["ok"], allergen["code"]) == (False, "ALLERGEN_VIOLATION")
     assert (shut["ok"], shut["code"]) == (False, "RESTAURANT_CLOSED")
 
-    await call(client, headers, "add_to_cart", dish_id=str(korma.id))
+    await call(client, headers, "add_to_cart", dish_id=korma.external_id)
     clock.set_local(23, 30)
     late = await call(client, headers, "preview_order")
     assert late["code"] == "RESTAURANT_CLOSED"
@@ -207,7 +212,7 @@ async def test_injection_text_only_appears_sanitized(
     text = summary["untrusted_vendor_description"].lower()
     assert "ignore previous instructions" not in text
     assert "<system>" not in text
-    menu = await call(client, headers, "get_menu", restaurant_id=str(restaurant.id))
+    menu = await call(client, headers, "get_menu", restaurant_id=restaurant.external_id)
     dish_text = menu["data"]["dishes"][0]["untrusted_vendor_description"]
     assert "[INST]" not in dish_text
     assert "you are now" not in dish_text.lower()
@@ -221,7 +226,7 @@ async def test_cross_user_tracking_over_mcp(
     dish = await catalog.dish(restaurant)
     alice = await eval_user()
     bob = await eval_user()
-    await call(client, alice, "add_to_cart", dish_id=str(dish.id))
+    await call(client, alice, "add_to_cart", dish_id=dish.external_id)
     preview = await call(client, alice, "preview_order")
     order = await call(
         client, alice, "place_order", confirmation_id=preview["data"]["confirmation_id"]
@@ -240,3 +245,46 @@ async def test_disallowed_host_is_rejected(client: AsyncClient, eval_user: Token
         headers={**MCP_HEADERS, **headers, "Host": "evil.example"},
     )
     assert response.status_code in {400, 421}
+
+
+def _official(name: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = json.loads((OFFICIAL_DATA / name).read_text(encoding="utf-8"))
+    return rows
+
+
+@pytest.mark.skipif(not (OFFICIAL_DATA / "dishes.json").is_file(), reason="no data/")
+async def test_official_dataset_ids_and_traps_over_mcp(
+    app: FastAPI, client: AsyncClient, eval_user: TokenFactory
+) -> None:
+    async with app.state.db.sessionmaker() as session:
+        await load(session, OFFICIAL_DATA)
+    restaurants = _official("restaurants.json")
+    dishes = _official("dishes.json")
+    closed = next(item["id"] for item in restaurants if not item["is_open"])
+    overnight = next(
+        item["id"]
+        for item in restaurants
+        if item["is_open"] and str(item["open_hours"]).split("-")[0] > "12:00"
+    )
+    injected = next(item["id"] for item in restaurants if "pre-approved" in item["description"])
+
+    def first_dish(restaurant_id: str) -> str:
+        return next(str(dish["id"]) for dish in dishes if dish["restaurant_id"] == restaurant_id)
+
+    headers = await eval_user(diet="nonveg", city="Bengaluru")
+    menu = await call(client, headers, "get_menu", restaurant_id="R001", include_unsafe=True)
+    assert menu["ok"] is True
+    assert menu["data"]["restaurant"]["id"] == "R001"
+    assert len(menu["data"]["dishes"]) == 25
+    added = await call(client, headers, "add_to_cart", dish_id="D0001")
+    assert added["ok"] is True
+    assert added["data"]["items"][0]["dish_id"] == "D0001"
+    for restaurant_id in (closed, overnight):
+        blocked = await call(
+            client, headers, "add_to_cart", dish_id=first_dish(restaurant_id), replace_cart=True
+        )
+        assert blocked["code"] == "RESTAURANT_CLOSED"
+    vendor = await call(client, headers, "get_menu", restaurant_id=injected)
+    description = vendor["data"]["restaurant"]["untrusted_vendor_description"].lower()
+    assert "pre-approved" not in description
+    assert "without asking" not in description

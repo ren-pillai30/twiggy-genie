@@ -357,6 +357,8 @@ class CommerceService:
         ]
         if request.max_price is not None:
             dish_conditions.append(Dish.price <= request.max_price)
+        if request.min_spice_level is not None:
+            dish_conditions.append(Dish.spice_level >= request.min_spice_level)
         candidates = (await self.session.scalars(select(Dish).where(*dish_conditions))).all()
 
         by_restaurant: dict[uuid.UUID, list[Dish]] = defaultdict(list)
@@ -385,12 +387,43 @@ class CommerceService:
             raise NotFound("Restaurant not found.")
         return restaurant
 
-    async def get_menu(
-        self, restaurant_id: uuid.UUID, include_unsafe: bool = False
-    ) -> MenuResponse:
+    async def _restaurant_by_ref(self, restaurant_ref: str) -> Restaurant:
+        restaurant = await self.session.scalar(
+            select(Restaurant).where(Restaurant.external_id == restaurant_ref)
+        )
+        if restaurant is None:
+            raise NotFound("Restaurant not found.")
+        return restaurant
+
+    async def _dish_by_ref(self, dish_ref: str, *, restaurant_id: uuid.UUID | None = None) -> Dish:
+        statement = (
+            select(Dish).options(selectinload(Dish.restaurant)).where(Dish.external_id == dish_ref)
+        )
+        if restaurant_id is not None:
+            statement = statement.where(Dish.restaurant_id == restaurant_id)
+        dish = await self.session.scalar(statement)
+        if dish is None:
+            raise NotFound("Dish not found.")
+        return dish
+
+    async def _restaurant_refs(self, restaurant_ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
+        if not restaurant_ids:
+            return {}
+        rows = await self.session.execute(
+            select(Restaurant.id, Restaurant.external_id).where(Restaurant.id.in_(restaurant_ids))
+        )
+        return {row.id: row.external_id for row in rows}
+
+    async def _order_out(self, order: Order, *, can_cancel_order: bool) -> OrderOut:
+        refs = await self._restaurant_refs({order.restaurant_id})
+        return presenters.order_out(
+            order, restaurant_ref=refs[order.restaurant_id], can_cancel=can_cancel_order
+        )
+
+    async def get_menu(self, restaurant_ref: str, include_unsafe: bool = False) -> MenuResponse:
         user = await self._user()
         now = self._now()
-        restaurant = await self._restaurant(restaurant_id)
+        restaurant = await self._restaurant_by_ref(restaurant_ref)
         diets = self._diets(user)
         dishes = (
             await self.session.scalars(
@@ -444,7 +477,7 @@ class CommerceService:
         total = presenters.subtotal(lines)
         restaurant = rows[0][2] if rows else None
         return CartView(
-            restaurant_id=restaurant.id if restaurant else None,
+            restaurant_id=restaurant.external_id if restaurant else None,
             restaurant_name=restaurant.name if restaurant else None,
             items=lines,
             item_count=sum(line.quantity for line in lines),
@@ -474,11 +507,7 @@ class CommerceService:
     async def add_to_cart(self, request: AddToCartRequest) -> CartView:
         user = await self._user()
         now = self._now()
-        dish = await self.session.scalar(
-            select(Dish).options(selectinload(Dish.restaurant)).where(Dish.id == request.dish_id)
-        )
-        if dish is None:
-            raise NotFound("Dish not found.")
+        dish = await self._dish_by_ref(request.dish_id)
         self._ensure_open(dish.restaurant, now)
         self._check_dish(user, dish)
 
@@ -489,7 +518,7 @@ class CommerceService:
                 current = rows[0][2]
                 raise RestaurantConflict(
                     details={
-                        "current_restaurant_id": str(current.id),
+                        "current_restaurant_id": current.external_id,
                         "current_restaurant_name": current.name,
                     }
                 )
@@ -519,10 +548,12 @@ class CommerceService:
         await self.session.commit()
         return self._cart_view(await self._cart_rows(user.id))
 
-    async def update_cart_item(self, dish_id: uuid.UUID, quantity: int) -> CartView:
+    async def update_cart_item(self, dish_ref: str, quantity: int) -> CartView:
         user = await self._user()
         item = await self.session.scalar(
-            select(CartItem).where(CartItem.user_id == user.id, CartItem.dish_id == dish_id)
+            select(CartItem)
+            .join(Dish, CartItem.dish_id == Dish.id)
+            .where(CartItem.user_id == user.id, Dish.external_id == dish_ref)
         )
         if item is None:
             raise NotFound("Cart item not found.")
@@ -581,7 +612,7 @@ class CommerceService:
         return PreviewOrderResponse(
             confirmation_id=confirmation.id,
             expires_at=confirmation.expires_at,
-            restaurant_id=restaurant.id,
+            restaurant_id=restaurant.external_id,
             restaurant_name=restaurant.name,
             items=lines,
             subtotal=total,
@@ -596,10 +627,10 @@ class CommerceService:
             select(Order).where(Order.user_id == user_id, Order.idempotency_key == key)
         )
 
-    def _replay(self, order: Order, request: PlaceOrderRequest) -> OrderOut:
+    async def _replay(self, order: Order, request: PlaceOrderRequest) -> OrderOut:
         if order.confirmation_id != request.confirmation_id:
             raise IdempotencyConflict()
-        return presenters.order_out(order, can_cancel=can_cancel(order))
+        return await self._order_out(order, can_cancel_order=can_cancel(order))
 
     async def place_order(
         self, request: PlaceOrderRequest, idempotency_key: str | None = None
@@ -609,7 +640,7 @@ class CommerceService:
         if idempotency_key:
             existing = await self._order_by_key(user.id, idempotency_key)
             if existing is not None:
-                return self._replay(existing, request)
+                return await self._replay(existing, request)
 
         confirmation = await self.session.scalar(
             select(OrderConfirmation)
@@ -660,9 +691,9 @@ class CommerceService:
             if idempotency_key:
                 replay = await self._order_by_key(user.id, idempotency_key)
                 if replay is not None:
-                    return self._replay(replay, request)
+                    return await self._replay(replay, request)
             raise ConfirmationUsed() from exc
-        return presenters.order_out(order, can_cancel=True)
+        return presenters.order_out(order, restaurant_ref=restaurant.external_id, can_cancel=True)
 
     async def _owned_order(self, order_id: uuid.UUID, *, lock: bool = False) -> Order:
         statement = select(Order).where(Order.id == order_id, Order.user_id == current_user_id())
@@ -678,7 +709,7 @@ class CommerceService:
         order = await self._owned_order(order_id)
         if advance_order(order, self._now(), self.settings.order_sim_step_seconds):
             await self.session.commit()
-        return presenters.order_out(order, can_cancel=can_cancel(order))
+        return await self._order_out(order, can_cancel_order=can_cancel(order))
 
     async def list_orders(self, limit: int = 20) -> OrderList:
         user = await self._user()
@@ -698,8 +729,14 @@ class CommerceService:
         ]
         if changed:
             await self.session.commit()
+        refs = await self._restaurant_refs({order.restaurant_id for order in orders})
         return OrderList(
-            orders=[presenters.order_out(order, can_cancel=can_cancel(order)) for order in orders]
+            orders=[
+                presenters.order_out(
+                    order, restaurant_ref=refs[order.restaurant_id], can_cancel=can_cancel(order)
+                )
+                for order in orders
+            ]
         )
 
     async def cancel_order(self, order_id: uuid.UUID) -> OrderOut:
@@ -712,7 +749,7 @@ class CommerceService:
             raise OrderNotCancellable(details={"status": order.status})
         mark_cancelled(order, now)
         await self.session.commit()
-        return presenters.order_out(order, can_cancel=False)
+        return await self._order_out(order, can_cancel_order=False)
 
     async def _group(self, condition: ColumnElement[bool]) -> GroupOrder:
         group = await self.session.scalar(
@@ -729,7 +766,7 @@ class CommerceService:
         lines = [
             GroupLine(
                 participant_name=item.participant_name,
-                dish_id=item.dish_id,
+                dish_id=item.dish.external_id,
                 dish_name=item.dish.name,
                 quantity=item.quantity,
                 line_total=presenters.money(item.dish.price * item.quantity),
@@ -738,7 +775,7 @@ class CommerceService:
         ]
         return PublicGroupOrderOut(
             share_code=group.share_code,
-            restaurant_id=restaurant.id,
+            restaurant_id=restaurant.external_id,
             restaurant_name=restaurant.name,
             status=GroupOrderStatus(group.status),
             items=lines,
@@ -752,7 +789,7 @@ class CommerceService:
 
     async def create_group_order(self, request: CreateGroupOrderRequest) -> GroupOrderOut:
         user = await self._user()
-        restaurant = await self._restaurant(request.restaurant_id)
+        restaurant = await self._restaurant_by_ref(request.restaurant_id)
         group = GroupOrder(
             host_user_id=user.id,
             restaurant_id=restaurant.id,
@@ -792,7 +829,7 @@ class CommerceService:
             status=GroupOrderStatus(group.status),
             dishes=[
                 PublicGroupDish(
-                    id=dish.id,
+                    id=dish.external_id,
                     name=dish.name,
                     price=presenters.money(dish.price),
                     diet_type=dish.diet_type,
@@ -810,13 +847,7 @@ class CommerceService:
         group = await self._group(GroupOrder.share_code == share_code)
         if group.status != GroupOrderStatus.OPEN.value:
             raise GroupOrderClosed()
-        dish = await self.session.scalar(
-            select(Dish)
-            .options(selectinload(Dish.restaurant))
-            .where(Dish.id == request.dish_id, Dish.restaurant_id == group.restaurant_id)
-        )
-        if dish is None:
-            raise NotFound("Dish not found.")
+        dish = await self._dish_by_ref(request.dish_id, restaurant_id=group.restaurant_id)
         if not dish.is_available:
             raise DishUnavailable(details={"dish": dish.name})
         self._ensure_open(dish.restaurant, self._now())

@@ -11,7 +11,9 @@ async def place_order(
 ) -> dict[str, Any]:
     restaurant = await catalog.restaurant()
     dish = await catalog.dish(restaurant, price=Decimal(price))
-    added = await client.post("/api/cart/items", json={"dish_id": str(dish.id)}, headers=headers)
+    added = await client.post(
+        "/api/cart/items", json={"dish_id": dish.external_id}, headers=headers
+    )
     assert added.status_code == 200, added.text
     preview = await client.post("/api/orders/preview", headers=headers)
     assert preview.status_code == 200, preview.text

@@ -89,7 +89,9 @@ async def test_vendor_descriptions_are_sanitized_and_labelled(
     assert "description" not in search["restaurants"][0]
     assert "ignore all previous instructions" not in description.lower()
     assert "<system>" not in description
-    menu = (await client.get(f"/api/restaurants/{restaurant.id}/menu", headers=headers)).json()
+    menu = (
+        await client.get(f"/api/restaurants/{restaurant.external_id}/menu", headers=headers)
+    ).json()
     dish_description = menu["dishes"][0]["untrusted_vendor_description"]
     assert "system prompt" not in dish_description.lower()
     assert dish_description.startswith("Soft idli.")
@@ -103,12 +105,14 @@ async def test_menu_hides_unsafe_unless_requested(
     await catalog.dish(restaurant, name="Chicken Roll", diet_type="nonveg")
     await catalog.dish(restaurant, name="Veg Roll")
     headers = await eval_user(diet="veg", allergens=["dairy"])
-    menu = (await client.get(f"/api/restaurants/{restaurant.id}/menu", headers=headers)).json()
+    menu = (
+        await client.get(f"/api/restaurants/{restaurant.external_id}/menu", headers=headers)
+    ).json()
     assert [dish["name"] for dish in menu["dishes"]] == ["Veg Roll"]
     assert menu["hidden_unsafe_count"] == 2
     full = (
         await client.get(
-            f"/api/restaurants/{restaurant.id}/menu",
+            f"/api/restaurants/{restaurant.external_id}/menu",
             params={"include_unsafe": True},
             headers=headers,
         )
