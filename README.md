@@ -95,7 +95,7 @@ python -m venv backend/.venv
 backend/.venv/bin/pip install -r backend/requirements-dev.txt
 (cd frontend && npm ci)
 (cd backend && .venv/bin/alembic upgrade head && .venv/bin/python -m app.seed)
-(cd backend && .venv/bin/uvicorn app.main:app --reload --port 8000)
+(cd backend && .venv/bin/uvicorn --factory app.main:build_app --reload --port 8000)
 (cd frontend && npm run dev)
 ```
 
