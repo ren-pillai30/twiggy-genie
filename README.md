@@ -12,10 +12,10 @@ Diet, allergen, opening-hour, cart-conflict and high-value rules are enforced in
 
 | Surface | URL |
 | --- | --- |
-| Web app | _to be added after deployment_ |
-| API (OpenAPI docs at `/docs` outside production) | _to be added after deployment_ |
-| MCP endpoint | _to be added after deployment_ `/mcp` |
-| Health | _to be added after deployment_ `/health` |
+| Web app | https://twiggy-genie-nu.vercel.app |
+| API (OpenAPI docs at `/docs` outside production) | https://twiggy-genie-455l.onrender.com |
+| MCP endpoint | https://twiggy-genie-455l.onrender.com/mcp |
+| Health | https://twiggy-genie-455l.onrender.com/health |
 
 ## Quick start: eval token
 
