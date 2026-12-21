@@ -111,13 +111,16 @@ Start the API with the app factory, after migrating and seeding the target datab
 cd backend
 alembic upgrade head
 python -m app.seed
-uvicorn --factory app.main:build_app --host 0.0.0.0 --port "${PORT:-8000}"
+uvicorn --factory app.main:build_app --host 0.0.0.0 --port "${PORT:-8000}" \
+  --forwarded-allow-ips "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7,127.0.0.1"
 ```
 
+`--forwarded-allow-ips` trusts only private proxy addresses. That way rate limits key on the real client IP from `X-Forwarded-For` and ignore a client-supplied value. Never use `*` here: uvicorn then takes the leftmost entry, which any client can forge.
+
 - `GET /health` runs `SELECT 1` and returns `{"status": "ok", "database": "ok"}`. Use it as the platform health check.
-- Required: `DATABASE_URL` (Neon `postgresql+asyncpg://…?sslmode=require`; a plain `postgresql://` URL is converted), `JWT_SECRET` (32+ bytes, or startup fails), `ALLOWED_ORIGINS` (the web app's origin, never `*`), `MCP_ALLOWED_HOSTS` (the API's public `host:*`), `LLM_API_KEY` and `LLM_MODEL`.
+- Required: `DATABASE_URL` (Neon `postgresql+asyncpg://…?sslmode=require`; a plain `postgresql://` URL is converted), `JWT_SECRET` (32+ bytes, or startup fails), `ALLOWED_ORIGINS` (the web app's origin, never `*`), `MCP_ALLOWED_HOSTS` (the API's exact public hostname, such as `twiggy-api.onrender.com`; a `host:*` entry only matches Host headers that include a port), `LLM_API_KEY` and `LLM_MODEL`.
 - Set `ENVIRONMENT=production`. This turns off `/docs` and `/openapi.json` and turns on HSTS.
-- Build the frontend with `VITE_API_BASE_URL` set to the API origin (`npm run build`, output in `frontend/dist`).
+- Build the frontend with `VITE_API_BASE_URL` set to the API origin (`npm run build`, output in `frontend/dist`). `frontend/vercel.json` sends every path to `index.html`, so group links like `/g/<code>` load directly.
 
 ### Verification
 
