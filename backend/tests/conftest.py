@@ -1,6 +1,8 @@
+import asyncio
 import itertools
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
@@ -49,6 +51,7 @@ def make_settings(**overrides: Any) -> Settings:
         "order_sim_step_seconds": 10,
         "confirmation_ttl_seconds": 300,
         "data_dir": "nonexistent-test-data-dir",
+        "mcp_allowed_hosts": ["test"],
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
@@ -102,6 +105,25 @@ class Catalog:
         return dish
 
 
+@asynccontextmanager
+async def running(application: FastAPI) -> AsyncIterator[FastAPI]:
+    started = asyncio.Event()
+    stop = asyncio.Event()
+
+    async def hold() -> None:
+        async with application.router.lifespan_context(application):
+            started.set()
+            await stop.wait()
+
+    task = asyncio.create_task(hold())
+    await started.wait()
+    try:
+        yield application
+    finally:
+        stop.set()
+        await task
+
+
 @pytest.fixture
 def clock() -> FrozenClock:
     return FrozenClock(START)
@@ -115,10 +137,10 @@ def settings() -> Settings:
 @pytest.fixture
 async def app(settings: Settings, clock: FrozenClock) -> AsyncIterator[FastAPI]:
     application = create_app(settings, clock)
-    async with application.state.db.engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
-    yield application
-    await application.state.db.dispose()
+    async with running(application):
+        async with application.state.db.engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        yield application
 
 
 @pytest.fixture
