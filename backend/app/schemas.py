@@ -1,0 +1,252 @@
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    PlainSerializer,
+    StringConstraints,
+    field_validator,
+)
+
+from app.enums import Diet, GroupOrderStatus, OrderStatus
+
+MAX_QUANTITY = 20
+MAX_MONEY = 1_000_000
+BCRYPT_MAX_BYTES = 72
+
+Money = Annotated[Decimal, PlainSerializer(float, return_type=float, when_used="json")]
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+AllergenTerm = Annotated[
+    str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=40)
+]
+AllergenList = Annotated[list[AllergenTerm], Field(max_length=20)]
+Quantity = Annotated[int, Field(ge=1, le=MAX_QUANTITY)]
+Budget = Annotated[Decimal, Field(ge=0, le=MAX_MONEY, max_digits=9, decimal_places=2)]
+Password = Annotated[str, Field(min_length=8, max_length=BCRYPT_MAX_BYTES)]
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class SignupRequest(StrictModel):
+    email: EmailStr = Field(max_length=254)
+    password: Password
+    name: Annotated[str, StringConstraints(min_length=1, max_length=100)] | None = None
+    diet: Diet = Diet.NONVEG
+    allergens: AllergenList = Field(default_factory=list)
+    city: ShortText | None = None
+    budget: Budget | None = None
+
+    @field_validator("password")
+    @classmethod
+    def _password_bytes(cls, value: str) -> str:
+        if len(value.encode()) > BCRYPT_MAX_BYTES:
+            raise ValueError(f"password must be at most {BCRYPT_MAX_BYTES} bytes")
+        return value
+
+
+class LoginRequest(StrictModel):
+    email: EmailStr = Field(max_length=254)
+    password: Annotated[str, Field(min_length=1, max_length=BCRYPT_MAX_BYTES * 4)]
+
+
+class EvalTokenRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
+
+    diet: Diet
+    allergens: AllergenList = Field(default_factory=list)
+    city: ShortText | None = None
+    budget: Budget | None = None
+
+
+class EvalTokenResponse(BaseModel):
+    token: str
+
+
+class TokenResponse(BaseModel):
+    token: str
+    token_type: str = "bearer"
+    expires_in: int
+
+
+class UserOut(BaseModel):
+    id: uuid.UUID
+    email: str
+    name: str | None
+    diet: Diet
+    allergens: list[str]
+    city: str | None
+    budget: Money | None
+    is_eval: bool
+
+
+class SearchRestaurantsRequest(StrictModel):
+    query: Annotated[str, StringConstraints(max_length=100)] | None = None
+    city: ShortText | None = None
+    cuisine: Annotated[str, StringConstraints(max_length=40)] | None = None
+    diet: Diet | None = None
+    exclude_allergens: AllergenList = Field(default_factory=list)
+    max_price: Budget | None = None
+    min_rating: Annotated[float, Field(ge=0, le=5)] | None = None
+    open_now: bool = True
+    limit: Annotated[int, Field(ge=1, le=50)] | None = None
+
+
+class RestaurantSummary(BaseModel):
+    id: uuid.UUID
+    name: str
+    city: str
+    area: str | None
+    cuisines: list[str]
+    rating: float
+    is_open_now: bool
+    open_time: str | None
+    close_time: str | None
+    distance_km: float | None
+    eta_minutes: int
+    safe_dish_count: int
+    min_safe_price: Money | None
+    untrusted_vendor_description: str | None
+
+
+class SearchRestaurantsResponse(BaseModel):
+    restaurants: list[RestaurantSummary]
+    count: int
+    applied_diet: list[Diet]
+    applied_allergen_exclusions: list[str]
+
+
+class MenuDish(BaseModel):
+    id: uuid.UUID
+    name: str
+    price: Money
+    diet_type: str
+    is_jain: bool
+    allergens: list[str]
+    category: str | None
+    prep_time_min: int | None
+    is_available: bool
+    safe_for_user: bool
+    blocked_reasons: list[str]
+    untrusted_vendor_description: str | None
+
+
+class MenuResponse(BaseModel):
+    restaurant: RestaurantSummary
+    dishes: list[MenuDish]
+    hidden_unsafe_count: int
+
+
+class AddToCartRequest(StrictModel):
+    dish_id: uuid.UUID
+    quantity: Quantity = 1
+    replace_cart: bool = False
+    set_quantity: bool = False
+
+
+class UpdateCartItemRequest(StrictModel):
+    quantity: Annotated[int, Field(ge=0, le=MAX_QUANTITY)]
+
+
+class CartLine(BaseModel):
+    dish_id: uuid.UUID
+    name: str
+    unit_price: Money
+    quantity: int
+    line_total: Money
+    diet_type: str
+    is_jain: bool
+
+
+class CartView(BaseModel):
+    restaurant_id: uuid.UUID | None
+    restaurant_name: str | None
+    items: list[CartLine]
+    item_count: int
+    subtotal: Money
+    total_amount: Money
+    requires_high_value_ack: bool
+
+
+class PreviewOrderResponse(BaseModel):
+    confirmation_id: uuid.UUID
+    expires_at: datetime
+    restaurant_id: uuid.UUID
+    restaurant_name: str
+    items: list[CartLine]
+    subtotal: Money
+    total_amount: Money
+    eta_minutes: int
+    requires_high_value_ack: bool
+    warning: str | None
+
+
+class PlaceOrderRequest(StrictModel):
+    confirmation_id: uuid.UUID
+    confirm_high_value: bool = False
+
+
+class StatusEvent(BaseModel):
+    status: OrderStatus
+    at: datetime
+
+
+class OrderOut(BaseModel):
+    order_id: uuid.UUID
+    restaurant_id: uuid.UUID
+    restaurant_name: str
+    items: list[CartLine]
+    subtotal: Money
+    total_amount: Money
+    status: OrderStatus
+    status_history: list[StatusEvent]
+    placed_at: datetime
+    eta_minutes: int
+    estimated_delivery_at: datetime
+    can_cancel: bool
+
+
+class OrderList(BaseModel):
+    orders: list[OrderOut]
+
+
+class CreateGroupOrderRequest(StrictModel):
+    restaurant_id: uuid.UUID
+
+
+class GroupItemRequest(StrictModel):
+    participant_name: Annotated[str, StringConstraints(min_length=1, max_length=40)]
+    dish_id: uuid.UUID
+    quantity: Quantity = 1
+
+
+class GroupLine(BaseModel):
+    participant_name: str
+    dish_id: uuid.UUID
+    dish_name: str
+    quantity: int
+    line_total: Money
+
+
+class PublicGroupOrderOut(BaseModel):
+    share_code: str
+    restaurant_id: uuid.UUID
+    restaurant_name: str
+    status: GroupOrderStatus
+    items: list[GroupLine]
+    subtotal: Money
+
+
+class GroupOrderOut(PublicGroupOrderOut):
+    id: uuid.UUID
+
+
+class HealthOut(BaseModel):
+    status: str
+    database: str
