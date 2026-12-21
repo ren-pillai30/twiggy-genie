@@ -1,0 +1,189 @@
+import type {
+  CartView,
+  ChatEvent,
+  OrderOut,
+  PreviewOrderResponse,
+  TokenUsage,
+} from '../api/types'
+
+export interface ChatEntry {
+  id: string
+  role: 'user' | 'assistant' | 'notice'
+  text: string
+  tone: 'normal' | 'error'
+}
+
+export interface TraceEntry {
+  id: string
+  name: string
+  args: Record<string, unknown>
+  status: 'running' | 'ok' | 'error'
+  code: string | null
+  message: string | null
+  startedAt: number
+  durationMs: number | null
+}
+
+export interface GenieState {
+  sessionId: string | null
+  entries: ChatEntry[]
+  trace: TraceEntry[]
+  cart: CartView | null
+  preview: PreviewOrderResponse | null
+  order: OrderOut | null
+  streaming: boolean
+  usage: TokenUsage
+}
+
+export type GenieAction =
+  | { type: 'user_message'; id: string; replyId: string; text: string }
+  | { type: 'stream_event'; event: ChatEvent; at: number }
+  | { type: 'stream_end' }
+  | { type: 'notice'; id: string; text: string; tone: ChatEntry['tone'] }
+  | { type: 'cart_loaded'; cart: CartView }
+  | { type: 'preview_loaded'; preview: PreviewOrderResponse }
+  | { type: 'preview_cleared' }
+  | { type: 'order_set'; order: OrderOut }
+  | { type: 'reset' }
+
+export const initialGenieState: GenieState = {
+  sessionId: null,
+  entries: [],
+  trace: [],
+  cart: null,
+  preview: null,
+  order: null,
+  streaming: false,
+  usage: { prompt_tokens: 0, output_tokens: 0 },
+}
+
+function isPreview(value: unknown): value is PreviewOrderResponse {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'confirmation_id' in value &&
+    'items' in value &&
+    'total_amount' in value
+  )
+}
+
+function appendToReply(entries: ChatEntry[], text: string): ChatEntry[] {
+  const last = entries.at(-1)
+  if (last && last.role === 'assistant') {
+    return [...entries.slice(0, -1), { ...last, text: last.text + text }]
+  }
+  return [...entries, { id: `reply-${entries.length}`, role: 'assistant', text, tone: 'normal' }]
+}
+
+function applyEvent(state: GenieState, event: ChatEvent, at: number): GenieState {
+  switch (event.type) {
+    case 'session':
+      return { ...state, sessionId: event.data.session_id }
+    case 'token':
+      return { ...state, entries: appendToReply(state.entries, event.data.text) }
+    case 'tool_call':
+      return {
+        ...state,
+        trace: [
+          ...state.trace,
+          {
+            id: event.data.id,
+            name: event.data.name,
+            args: event.data.args,
+            status: 'running',
+            code: null,
+            message: null,
+            startedAt: at,
+            durationMs: null,
+          },
+        ],
+      }
+    case 'tool_result': {
+      const index = state.trace.findLastIndex(
+        (entry) => entry.id === event.data.id && entry.status === 'running',
+      )
+      const trace = state.trace.map((entry, position) =>
+        position === index
+          ? {
+              ...entry,
+              status: event.data.ok ? ('ok' as const) : ('error' as const),
+              code: event.data.code,
+              message: event.data.message,
+              durationMs: Math.max(0, Math.round(at - entry.startedAt)),
+            }
+          : entry,
+      )
+      const preview =
+        event.data.name === 'preview_order' && event.data.ok && isPreview(event.data.data)
+          ? event.data.data
+          : state.preview
+      return { ...state, trace, preview }
+    }
+    case 'cart_updated':
+      return { ...state, cart: event.data.cart, preview: null }
+    case 'order_placed':
+      return { ...state, order: event.data.order, preview: null }
+    case 'error':
+      return {
+        ...state,
+        entries: [
+          ...state.entries,
+          { id: `error-${state.entries.length}`, role: 'notice', text: event.data.message, tone: 'error' },
+        ],
+      }
+    case 'done': {
+      const usage = event.data.usage
+      return {
+        ...state,
+        sessionId: event.data.session_id ?? state.sessionId,
+        usage: usage
+          ? {
+              prompt_tokens: state.usage.prompt_tokens + usage.prompt_tokens,
+              output_tokens: state.usage.output_tokens + usage.output_tokens,
+            }
+          : state.usage,
+      }
+    }
+  }
+}
+
+export function genieReducer(state: GenieState, action: GenieAction): GenieState {
+  switch (action.type) {
+    case 'user_message':
+      return {
+        ...state,
+        streaming: true,
+        entries: [
+          ...state.entries,
+          { id: action.id, role: 'user', text: action.text, tone: 'normal' },
+          { id: action.replyId, role: 'assistant', text: '', tone: 'normal' },
+        ],
+      }
+    case 'stream_event':
+      return applyEvent(state, action.event, action.at)
+    case 'stream_end':
+      return {
+        ...state,
+        streaming: false,
+        entries: state.entries.filter((entry) => entry.role !== 'assistant' || entry.text !== ''),
+        trace: state.trace.map((entry) =>
+          entry.status === 'running' ? { ...entry, status: 'error', code: 'INTERRUPTED' } : entry,
+        ),
+      }
+    case 'notice':
+      return {
+        ...state,
+        entries: [...state.entries, { id: action.id, role: 'notice', text: action.text, tone: action.tone }],
+      }
+    case 'cart_loaded':
+      return { ...state, cart: action.cart }
+    case 'preview_loaded':
+      return { ...state, preview: action.preview }
+    case 'preview_cleared':
+      return { ...state, preview: null }
+    case 'order_set':
+      return { ...state, order: action.order }
+    case 'reset':
+      return initialGenieState
+  }
+}

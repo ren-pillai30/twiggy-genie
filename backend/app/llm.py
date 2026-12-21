@@ -1,0 +1,195 @@
+import uuid
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal, Protocol
+
+from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types
+
+from app.config import Settings
+from app.tools import ToolSpec
+
+RETRYABLE_STATUS = frozenset({408, 429, 500, 502, 503, 504})
+SCHEMA_DROP_KEYS = frozenset({"title", "$defs", "additionalProperties"})
+
+
+class LLMError(Exception):
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+    @property
+    def retryable(self) -> bool:
+        return self.status is None or self.status in RETRYABLE_STATUS
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    id: str
+    name: str
+    args: dict[str, Any]
+    raw: Any = None
+
+
+@dataclass(frozen=True)
+class TextDelta:
+    text: str
+
+
+@dataclass
+class LLMMessage:
+    role: Literal["user", "assistant", "tool"]
+    text: str = ""
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    tool_call: ToolCall | None = None
+    tool_result: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class Usage:
+    prompt_tokens: int
+    output_tokens: int
+
+
+StreamItem = TextDelta | ToolCall | Usage
+
+
+class LLMClient(Protocol):
+    def stream(
+        self,
+        *,
+        system: str,
+        context: str,
+        messages: Sequence[LLMMessage],
+        tools: Sequence[ToolSpec],
+    ) -> AsyncIterator[StreamItem]: ...
+
+
+def inline_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    definitions: dict[str, Any] = schema.get("$defs", {})
+
+    def resolve(node: Any) -> Any:
+        if isinstance(node, dict):
+            reference = node.get("$ref")
+            if isinstance(reference, str):
+                return resolve(definitions[reference.rsplit("/", 1)[-1]])
+            return {
+                key: resolve(value) for key, value in node.items() if key not in SCHEMA_DROP_KEYS
+            }
+        if isinstance(node, list):
+            return [resolve(item) for item in node]
+        return node
+
+    resolved: dict[str, Any] = resolve(schema)
+    return resolved
+
+
+def function_declarations(tools: Sequence[ToolSpec]) -> list[types.FunctionDeclaration]:
+    return [
+        types.FunctionDeclaration(
+            name=spec.name,
+            description=spec.description,
+            parameters_json_schema=inline_schema(spec.input_model.model_json_schema()),
+        )
+        for spec in tools
+    ]
+
+
+def _to_content(message: LLMMessage) -> types.Content:
+    if message.role == "user":
+        return types.Content(role="user", parts=[types.Part(text=message.text)])
+    if message.role == "tool" and message.tool_call is not None:
+        return types.Content(
+            role="user",
+            parts=[
+                types.Part(
+                    function_response=types.FunctionResponse(
+                        id=message.tool_call.id,
+                        name=message.tool_call.name,
+                        response=message.tool_result or {},
+                    )
+                )
+            ],
+        )
+    parts: list[types.Part] = [types.Part(text=message.text)] if message.text else []
+    for call in message.tool_calls:
+        if isinstance(call.raw, types.Part):
+            parts.append(call.raw)
+        else:
+            parts.append(
+                types.Part(
+                    function_call=types.FunctionCall(id=call.id, name=call.name, args=call.args)
+                )
+            )
+    return types.Content(role="model", parts=parts)
+
+
+def _contents(messages: Sequence[LLMMessage], context: str) -> list[types.Content]:
+    contents = [_to_content(message) for message in messages]
+    for content in reversed(contents):
+        if content.role == "user" and content.parts and content.parts[0].text is not None:
+            content.parts = [*content.parts, types.Part(text=context)]
+            break
+    return contents
+
+
+class GeminiClient:
+    def __init__(self, settings: Settings) -> None:
+        if (
+            not settings.llm_configured
+            or settings.llm_api_key is None
+            or settings.llm_model is None
+        ):
+            raise LLMError("The language model is not configured.", status=503)
+        self.model = settings.llm_model
+        self.temperature = settings.llm_temperature
+        self.client = genai.Client(
+            api_key=settings.llm_api_key.get_secret_value(),
+            http_options=types.HttpOptions(timeout=int(settings.llm_timeout_seconds * 1000)),
+        )
+
+    async def stream(
+        self,
+        *,
+        system: str,
+        context: str,
+        messages: Sequence[LLMMessage],
+        tools: Sequence[ToolSpec],
+    ) -> AsyncIterator[StreamItem]:
+        config = types.GenerateContentConfig(
+            system_instruction=system,
+            temperature=self.temperature,
+            tools=[types.Tool(function_declarations=function_declarations(tools))]
+            if tools
+            else None,
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+        )
+        try:
+            stream = await self.client.aio.models.generate_content_stream(
+                model=self.model, contents=_contents(messages, context), config=config
+            )
+            usage: Usage | None = None
+            async for chunk in stream:
+                if chunk.usage_metadata is not None:
+                    usage = Usage(
+                        prompt_tokens=chunk.usage_metadata.prompt_token_count or 0,
+                        output_tokens=chunk.usage_metadata.candidates_token_count or 0,
+                    )
+                for candidate in chunk.candidates or []:
+                    for part in (candidate.content.parts if candidate.content else None) or []:
+                        if part.function_call is not None and part.function_call.name:
+                            yield ToolCall(
+                                id=part.function_call.id or uuid.uuid4().hex,
+                                name=part.function_call.name,
+                                args=dict(part.function_call.args or {}),
+                                raw=part,
+                            )
+                        elif part.text and not part.thought:
+                            yield TextDelta(part.text)
+            if usage is not None:
+                yield usage
+        except genai_errors.APIError as exc:
+            raise LLMError(f"Language model error ({exc.code}).", status=exc.code) from exc
+        except TimeoutError as exc:
+            raise LLMError("Language model timed out.", status=408) from exc

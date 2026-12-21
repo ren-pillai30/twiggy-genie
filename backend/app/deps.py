@@ -1,0 +1,50 @@
+import uuid
+from collections.abc import AsyncIterator
+from typing import Annotated
+
+from fastapi import Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth import bind_user, decode_access_token
+from app.commerce import CommerceService
+from app.config import Settings
+from app.errors import AuthenticationFailed
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def get_settings_dep(request: Request) -> Settings:
+    settings: Settings = request.app.state.settings
+    return settings
+
+
+async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
+    async with request.app.state.db.sessionmaker() as session:
+        yield session
+
+
+async def get_service(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
+) -> CommerceService:
+    return CommerceService(session, settings, request.app.state.clock)
+
+
+async def authenticate(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
+) -> uuid.UUID:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise AuthenticationFailed("Authentication required.")
+    user_id = decode_access_token(credentials.credentials, settings)
+    request.state.user_id = str(user_id)
+    bind_user(user_id)
+    return user_id
+
+
+Service = Annotated[CommerceService, Depends(get_service)]
+CurrentUserId = Annotated[uuid.UUID, Depends(authenticate)]
+AUTHENTICATED = [Depends(authenticate)]

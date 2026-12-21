@@ -1,0 +1,138 @@
+import { useCallback, useEffect, useReducer, useRef } from 'react'
+import { ApiError } from '../api/client'
+import { api } from '../api/endpoints'
+import type { CartView, OrderOut, PreviewOrderResponse } from '../api/types'
+import { genieReducer, initialGenieState, type GenieState } from '../state/genie'
+
+const MAX_MESSAGE_CHARS = 1000
+const STALE_PREVIEW_CODES = new Set([
+  'CART_CHANGED',
+  'CART_EMPTY',
+  'CONFIRMATION_EXPIRED',
+  'CONFIRMATION_USED',
+  'CONFIRMATION_NOT_FOUND',
+  'RESTAURANT_CLOSED',
+])
+
+export interface GenieControls {
+  state: GenieState
+  send: (message: string) => Promise<void>
+  stop: () => void
+  refreshCart: () => Promise<void>
+  setCart: (cart: CartView) => void
+  requestPreview: () => Promise<void>
+  dismissPreview: () => void
+  confirmOrder: (preview: PreviewOrderResponse, highValueAccepted: boolean, key: string) => Promise<void>
+  setOrder: (order: OrderOut) => void
+  report: (error: unknown) => void
+}
+
+function describe(error: unknown): string {
+  if (error instanceof ApiError) {
+    return error.message
+  }
+  if (error instanceof DOMException && error.name === 'AbortError') {
+    return 'Stopped.'
+  }
+  return 'Something went wrong. Please try again.'
+}
+
+export function useGenie(token: string): GenieControls {
+  const [state, dispatch] = useReducer(genieReducer, initialGenieState)
+  const controller = useRef<AbortController | null>(null)
+  const sessionRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    sessionRef.current = state.sessionId
+  }, [state.sessionId])
+
+  const report = useCallback((error: unknown) => {
+    dispatch({ type: 'notice', id: crypto.randomUUID(), text: describe(error), tone: 'error' })
+  }, [])
+
+  const refreshCart = useCallback(async () => {
+    try {
+      dispatch({ type: 'cart_loaded', cart: await api.cart(token) })
+    } catch (error) {
+      report(error)
+    }
+  }, [token, report])
+
+  useEffect(() => {
+    void refreshCart()
+    return () => controller.current?.abort()
+  }, [refreshCart])
+
+  const send = useCallback(
+    async (message: string) => {
+      const text = message.trim().slice(0, MAX_MESSAGE_CHARS)
+      if (!text || controller.current) {
+        return
+      }
+      const abort = new AbortController()
+      controller.current = abort
+      dispatch({ type: 'user_message', id: crypto.randomUUID(), replyId: crypto.randomUUID(), text })
+      try {
+        await api.chat(token, text, sessionRef.current, abort.signal, (event) =>
+          dispatch({ type: 'stream_event', event, at: performance.now() }),
+        )
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === 'AbortError')) {
+          report(error)
+        }
+      } finally {
+        controller.current = null
+        dispatch({ type: 'stream_end' })
+        void refreshCart()
+      }
+    },
+    [token, report, refreshCart],
+  )
+
+  const stop = useCallback(() => controller.current?.abort(), [])
+
+  const requestPreview = useCallback(async () => {
+    try {
+      dispatch({ type: 'preview_loaded', preview: await api.preview(token) })
+    } catch (error) {
+      report(error)
+    }
+  }, [token, report])
+
+  const confirmOrder = useCallback(
+    async (preview: PreviewOrderResponse, highValueAccepted: boolean, key: string) => {
+      try {
+        const order = await api.placeOrder(token, preview.confirmation_id, highValueAccepted, key)
+        dispatch({ type: 'order_set', order })
+        dispatch({ type: 'preview_cleared' })
+        dispatch({
+          type: 'notice',
+          id: crypto.randomUUID(),
+          text: `Order placed with ${order.restaurant_name}. ETA ${order.eta_minutes} min.`,
+          tone: 'normal',
+        })
+      } catch (error) {
+        if (error instanceof ApiError && STALE_PREVIEW_CODES.has(error.code)) {
+          dispatch({ type: 'preview_cleared' })
+        }
+        report(error)
+      } finally {
+        await refreshCart()
+      }
+    },
+    [token, report, refreshCart],
+  )
+
+  return {
+    state,
+    send,
+    stop,
+    refreshCart,
+    setCart: (cart) => dispatch({ type: 'cart_loaded', cart }),
+    requestPreview,
+    dismissPreview: () => dispatch({ type: 'preview_cleared' }),
+    confirmOrder,
+    setOrder: (order) => dispatch({ type: 'order_set', order }),
+    report,
+  }
+}
