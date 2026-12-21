@@ -1,0 +1,169 @@
+import { isRecord, request } from './client'
+import { streamSse } from './sse'
+import type {
+  CartView,
+  ChatEvent,
+  ChatMessageList,
+  Diet,
+  EvalTokenResponse,
+  GroupOrder,
+  OrderList,
+  OrderOut,
+  OrderStreamEvent,
+  PreviewOrderResponse,
+  PublicGroupMenu,
+  PublicGroupOrder,
+  TokenResponse,
+  UserOut,
+} from './types'
+
+const CHAT_EVENTS = new Set<ChatEvent['type']>([
+  'session',
+  'tool_call',
+  'tool_result',
+  'token',
+  'cart_updated',
+  'order_placed',
+  'error',
+  'done',
+])
+const ORDER_EVENTS = new Set<OrderStreamEvent['type']>(['status', 'done', 'error'])
+
+export interface Preferences {
+  diet: Diet
+  allergens: string[]
+  city: string | null
+  budget: number | null
+}
+
+export interface SignupInput extends Preferences {
+  email: string
+  password: string
+  name: string | null
+}
+
+export function asChatEvent(event: { type: string; data: unknown }): ChatEvent | null {
+  if (!isRecord(event.data) || !CHAT_EVENTS.has(event.type as ChatEvent['type'])) {
+    return null
+  }
+  return event as ChatEvent
+}
+
+export function asOrderEvent(event: { type: string; data: unknown }): OrderStreamEvent | null {
+  if (!isRecord(event.data) || !ORDER_EVENTS.has(event.type as OrderStreamEvent['type'])) {
+    return null
+  }
+  return event as OrderStreamEvent
+}
+
+function preferenceBody(input: Preferences): Record<string, unknown> {
+  const body: Record<string, unknown> = { diet: input.diet, allergens: input.allergens }
+  if (input.city) {
+    body['city'] = input.city
+  }
+  if (input.budget !== null) {
+    body['budget'] = input.budget
+  }
+  return body
+}
+
+export const api = {
+  signup: (input: SignupInput) =>
+    request<TokenResponse>('/api/auth/signup', {
+      method: 'POST',
+      body: {
+        ...preferenceBody(input),
+        email: input.email,
+        password: input.password,
+        ...(input.name ? { name: input.name } : {}),
+      },
+    }),
+  login: (email: string, password: string) =>
+    request<TokenResponse>('/api/auth/login', { method: 'POST', body: { email, password } }),
+  guestToken: (input: Preferences) =>
+    request<EvalTokenResponse>('/api/eval/token', { method: 'POST', body: preferenceBody(input) }),
+  me: (token: string) => request<UserOut>('/api/auth/me', { token }),
+  cart: (token: string) => request<CartView>('/api/cart', { token }),
+  setQuantity: (token: string, dishId: string, quantity: number) =>
+    request<CartView>(`/api/cart/items/${encodeURIComponent(dishId)}`, {
+      method: 'PATCH',
+      token,
+      body: { quantity },
+    }),
+  clearCart: (token: string) => request<CartView>('/api/cart', { method: 'DELETE', token }),
+  preview: (token: string) =>
+    request<PreviewOrderResponse>('/api/orders/preview', { method: 'POST', token }),
+  placeOrder: (
+    token: string,
+    confirmationId: string,
+    confirmHighValue: boolean,
+    idempotencyKey: string,
+  ) =>
+    request<OrderOut>('/api/orders', {
+      method: 'POST',
+      token,
+      body: { confirmation_id: confirmationId, confirm_high_value: confirmHighValue },
+      headers: { 'Idempotency-Key': idempotencyKey },
+    }),
+  orders: (token: string) => request<OrderList>('/api/orders?limit=10', { token }),
+  cancelOrder: (token: string, orderId: string) =>
+    request<OrderOut>(`/api/orders/${encodeURIComponent(orderId)}/cancel`, {
+      method: 'POST',
+      token,
+    }),
+  sessionMessages: (token: string, sessionId: string) =>
+    request<ChatMessageList>(`/api/chat/sessions/${encodeURIComponent(sessionId)}/messages`, {
+      token,
+    }),
+  createGroup: (token: string, restaurantId: string) =>
+    request<GroupOrder>('/api/group-orders', {
+      method: 'POST',
+      token,
+      body: { restaurant_id: restaurantId },
+    }),
+  group: (token: string, groupId: string) =>
+    request<GroupOrder>(`/api/group-orders/${encodeURIComponent(groupId)}`, { token }),
+  checkoutGroup: (token: string, groupId: string) =>
+    request<CartView>(`/api/group-orders/${encodeURIComponent(groupId)}/checkout`, {
+      method: 'POST',
+      token,
+    }),
+  publicGroup: (code: string) =>
+    request<PublicGroupOrder>(`/api/public/group-orders/${encodeURIComponent(code)}`),
+  publicGroupMenu: (code: string) =>
+    request<PublicGroupMenu>(`/api/public/group-orders/${encodeURIComponent(code)}/menu`),
+  addGroupItem: (code: string, participantName: string, dishId: string, quantity: number) =>
+    request<PublicGroupOrder>(`/api/public/group-orders/${encodeURIComponent(code)}/items`, {
+      method: 'POST',
+      body: { participant_name: participantName, dish_id: dishId, quantity },
+    }),
+  chat: (
+    token: string,
+    message: string,
+    sessionId: string | null,
+    signal: AbortSignal,
+    onEvent: (event: ChatEvent) => void,
+  ) =>
+    streamSse(
+      '/api/chat',
+      { method: 'POST', token, signal, body: sessionId ? { message, session_id: sessionId } : { message } },
+      (raw) => {
+        const event = asChatEvent(raw)
+        if (event) {
+          onEvent(event)
+        }
+      },
+    ),
+  orderEvents: (
+    token: string,
+    orderId: string,
+    signal: AbortSignal,
+    onEvent: (event: OrderStreamEvent) => void,
+  ) =>
+    streamSse(`/api/orders/${encodeURIComponent(orderId)}/events`, { token, signal }, (raw) => {
+      const event = asOrderEvent(raw)
+      if (event) {
+        onEvent(event)
+      }
+    }),
+}

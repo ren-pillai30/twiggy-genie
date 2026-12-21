@@ -1,0 +1,69 @@
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { ApiError } from '../api/client'
+import { api } from '../api/endpoints'
+import type { UserOut } from '../api/types'
+import { AuthContext, type AuthValue } from './context'
+
+const STORAGE_KEY = 'twiggy.token'
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [token, setToken] = useState<string | null>(() => window.sessionStorage.getItem(STORAGE_KEY))
+  const [user, setUser] = useState<UserOut | null>(null)
+  const [failedToken, setFailedToken] = useState<string | null>(null)
+  const loading = token !== null && user === null && failedToken !== token
+
+  const logout = useCallback(() => {
+    window.sessionStorage.removeItem(STORAGE_KEY)
+    setToken(null)
+    setUser(null)
+  }, [])
+
+  const adopt = useCallback(async (next: string) => {
+    const profile = await api.me(next)
+    window.sessionStorage.setItem(STORAGE_KEY, next)
+    setUser(profile)
+    setToken(next)
+  }, [])
+
+  useEffect(() => {
+    if (!token || user) {
+      return
+    }
+    let active = true
+    api
+      .me(token)
+      .then((profile) => {
+        if (active) {
+          setUser(profile)
+        }
+      })
+      .catch((error: unknown) => {
+        if (!active) {
+          return
+        }
+        if (error instanceof ApiError && error.status === 401) {
+          logout()
+        } else {
+          setFailedToken(token)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [token, user, logout])
+
+  const value = useMemo<AuthValue>(
+    () => ({
+      token,
+      user,
+      loading,
+      logout,
+      login: async (email, password) => adopt((await api.login(email, password)).token),
+      signup: async (input) => adopt((await api.signup(input)).token),
+      continueAsGuest: async (preferences) => adopt((await api.guestToken(preferences)).token),
+    }),
+    [token, user, loading, logout, adopt],
+  )
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}
