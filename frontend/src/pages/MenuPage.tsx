@@ -9,6 +9,7 @@ import { QuantityStepper } from '../components/QuantityStepper'
 import { ICONS } from '../components/icons'
 import { Button, DietMark, Icon, Notice, StarIcon } from '../components/ui'
 import { useLanguage } from '../i18n/context'
+import { displayVendorText } from '../vendorText'
 
 const MAX_QUANTITY = 20
 const CONFLICT = 'RESTAURANT_CONFLICT'
@@ -213,8 +214,13 @@ export function MenuPage({ token, cart, onCart }: MenuPageProps) {
             </p>
           </div>
         </div>
-        {restaurant.untrusted_vendor_description && (
-          <p className="px-2 pt-3 text-sm leading-relaxed text-muted">{restaurant.untrusted_vendor_description}</p>
+        {displayVendorText(restaurant.untrusted_vendor_description) && (
+          <p className="break-words px-2 pt-3 text-sm leading-relaxed text-muted">
+            {displayVendorText(restaurant.untrusted_vendor_description)}
+          </p>
+        )}
+        {restaurant.vendor_text_redacted && (
+          <p className="px-2 pt-1 text-xs font-semibold text-faint">{strings.vendorTextHidden}</p>
         )}
       </section>
 
@@ -310,7 +316,8 @@ export function MenuPage({ token, cart, onCart }: MenuPageProps) {
                         price={dish.price}
                         dietType={dish.diet_type}
                         isJain={dish.is_jain}
-                        description={dish.untrusted_vendor_description}
+                        description={displayVendorText(dish.untrusted_vendor_description)}
+                        flagged={dish.vendor_text_redacted ? strings.vendorTextHidden : null}
                         rating={dish.rating}
                         meta={meta}
                         tags={tags}

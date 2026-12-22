@@ -7,6 +7,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from app.enums import OrderStatus
+from app.guardrails import is_redacted, sanitize_vendor_label
 from app.models import Dish, Order, Restaurant
 from app.schemas import CartLine, MenuDish, OrderOut, RestaurantSummary, StatusEvent
 
@@ -21,7 +22,7 @@ def cart_line(dish: Dish, quantity: int) -> CartLine:
     unit_price = money(dish.price)
     return CartLine(
         dish_id=dish.external_id,
-        name=dish.name,
+        name=sanitize_vendor_label(dish.name),
         unit_price=unit_price,
         quantity=quantity,
         line_total=money(unit_price * quantity),
@@ -68,10 +69,10 @@ def restaurant_summary(
     prices = [dish.price for dish in safe_dishes]
     return RestaurantSummary(
         id=restaurant.external_id,
-        name=restaurant.name,
+        name=sanitize_vendor_label(restaurant.name),
         city=restaurant.city,
-        area=restaurant.area,
-        cuisines=list(restaurant.cuisines),
+        area=None if restaurant.area is None else sanitize_vendor_label(restaurant.area),
+        cuisines=[sanitize_vendor_label(cuisine) for cuisine in restaurant.cuisines],
         rating=restaurant.rating,
         price_band=restaurant.price_band,
         is_open_now=is_open_now,
@@ -82,18 +83,19 @@ def restaurant_summary(
         safe_dish_count=len(safe_dishes),
         min_safe_price=money(min(prices)) if prices else None,
         untrusted_vendor_description=description,
+        vendor_text_redacted=is_redacted(description),
     )
 
 
 def menu_dish(dish: Dish, *, safe: bool, reasons: list[str], description: str | None) -> MenuDish:
     return MenuDish(
         id=dish.external_id,
-        name=dish.name,
+        name=sanitize_vendor_label(dish.name),
         price=money(dish.price),
         diet_type=dish.diet_type,
         is_jain=dish.is_jain,
         allergens=list(dish.allergens),
-        category=dish.category,
+        category=None if dish.category is None else sanitize_vendor_label(dish.category),
         prep_time_min=dish.prep_time_min,
         spice_level=dish.spice_level,
         rating=dish.rating,
@@ -101,6 +103,7 @@ def menu_dish(dish: Dish, *, safe: bool, reasons: list[str], description: str | 
         safe_for_user=safe,
         blocked_reasons=reasons,
         untrusted_vendor_description=description,
+        vendor_text_redacted=is_redacted(description),
     )
 
 
@@ -108,7 +111,7 @@ def order_out(order: Order, *, restaurant_ref: str, can_cancel: bool) -> OrderOu
     return OrderOut(
         order_id=order.id,
         restaurant_id=restaurant_ref,
-        restaurant_name=order.restaurant_name,
+        restaurant_name=sanitize_vendor_label(order.restaurant_name),
         items=[CartLine.model_validate(item) for item in order.items],
         subtotal=money(order.subtotal),
         total_amount=money(order.total_amount),

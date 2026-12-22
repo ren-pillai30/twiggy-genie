@@ -70,6 +70,11 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (!response.ok) {
     throw await toApiError(response)
   }
-  const payload: unknown = await response.json()
+  let payload: unknown
+  try {
+    payload = await response.json()
+  } catch {
+    throw new ApiError(response.status, 'BAD_RESPONSE', 'The server sent an unexpected response.', null)
+  }
   return payload as T
 }

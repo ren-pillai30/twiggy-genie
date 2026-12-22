@@ -47,6 +47,17 @@ class Settings(BaseSettings):
     local_utc_offset_minutes: int = Field(default=330, ge=-720, le=840)
     vendor_description_max_chars: int = Field(default=280, ge=40, le=2000)
     search_default_limit: int = Field(default=10, ge=1, le=50)
+    city_aliases: dict[str, str] = Field(
+        default_factory=lambda: {
+            "bangalore": "Bengaluru",
+            "bengalooru": "Bengaluru",
+            "bombay": "Mumbai",
+            "new delhi": "Delhi",
+            "madras": "Chennai",
+            "poona": "Pune",
+            "secunderabad": "Hyderabad",
+        }
+    )
     eval_email_domain: str = "eval.twiggy.invalid"
     data_dir: Path = PROJECT_DIR / "data"
 
@@ -85,6 +96,11 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
+
+    @field_validator("city_aliases")
+    @classmethod
+    def _lowercase_alias_keys(cls, value: dict[str, str]) -> dict[str, str]:
+        return {" ".join(key.split()).lower(): target for key, target in value.items()}
 
     @field_validator("allowed_origins")
     @classmethod

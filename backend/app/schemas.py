@@ -137,11 +137,13 @@ class RestaurantSummary(BaseModel):
     safe_dish_count: int
     min_safe_price: Money | None
     untrusted_vendor_description: str | None
+    vendor_text_redacted: bool
 
 
 class SearchRestaurantsResponse(BaseModel):
     restaurants: list[RestaurantSummary]
     count: int
+    applied_city: str | None
     applied_diet: list[Diet]
     applied_allergen_exclusions: list[str]
 
@@ -161,6 +163,7 @@ class MenuDish(BaseModel):
     safe_for_user: bool
     blocked_reasons: list[str]
     untrusted_vendor_description: str | None
+    vendor_text_redacted: bool
 
 
 class MenuResponse(BaseModel):

@@ -1,10 +1,14 @@
 import math
+from collections.abc import Mapping
 
 EARTH_RADIUS_KM = 6371.0088
 
 
-def normalize_city(city: str) -> str:
-    return " ".join(city.split()).title()
+def normalize_city(city: str, aliases: Mapping[str, str] | None = None) -> str:
+    cleaned = " ".join(city.split()).title()
+    if aliases:
+        return aliases.get(cleaned.lower(), cleaned)
+    return cleaned
 
 
 def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:

@@ -34,6 +34,7 @@ interface Filters {
 interface SearchResult {
   key: string
   restaurants: RestaurantSummary[] | null
+  city: string | null
   error: string | null
 }
 
@@ -64,17 +65,26 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
   const current = result?.key === requestKey ? result : null
   const restaurants = current?.restaurants ?? null
   const error = current?.error ?? null
+  const city = current?.city ?? user?.city ?? null
+  const narrowed = search.trim() !== '' || JSON.stringify(filters) !== JSON.stringify(INITIAL_FILTERS)
+  const resetFilters = () => {
+    setSearch('')
+    setFilters(INITIAL_FILTERS)
+  }
 
   useEffect(() => {
     const abort = new AbortController()
     api
       .searchRestaurants(token, request, abort.signal)
-      .then((response) => setResult({ key: requestKey, restaurants: response.restaurants, error: null }))
+      .then((response) =>
+        setResult({ key: requestKey, restaurants: response.restaurants, city: response.applied_city, error: null }),
+      )
       .catch((caught: unknown) => {
         if (!abort.signal.aborted) {
           setResult({
             key: requestKey,
             restaurants: null,
+            city: null,
             error: caught instanceof ApiError ? caught.message : strings.loadFailed,
           })
         }
@@ -121,7 +131,7 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
 
       <h1 className="mt-8 text-2xl font-extrabold tracking-tight text-ink-strong">
         {strings.restaurantsHeading}
-        {user?.city ? ` in ${user.city}` : ''}
+        {city ? ` in ${city}` : ''}
       </h1>
 
       <div className="scrollbar-none -mx-4 mt-4 flex gap-2.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
@@ -184,9 +194,16 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
             ))}
           </div>
         ) : sorted.length === 0 ? (
-          <p className="rounded-2xl bg-strip px-6 py-10 text-center text-[15px] font-medium text-muted">
-            {strings.noRestaurants}
-          </p>
+          <div className="flex flex-col items-center gap-4 rounded-2xl bg-strip px-6 py-10 text-center">
+            <p className="text-[15px] font-medium text-muted">
+              {narrowed ? strings.noRestaurants : `${strings.noRestaurantsInCity}${city ? ` (${city})` : ''}.`}
+            </p>
+            {narrowed && (
+              <Button variant="outline" onClick={resetFilters}>
+                {strings.clearFilters}
+              </Button>
+            )}
+          </div>
         ) : (
           <ul className="grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
             {sorted.map((restaurant) => (

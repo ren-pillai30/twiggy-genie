@@ -12,6 +12,7 @@ interface DishRowProps {
   meta?: string | null
   tags?: string[]
   muted?: boolean
+  flagged?: string | null
   action: ReactNode
 }
 
@@ -25,6 +26,7 @@ export function DishRow({
   meta = null,
   tags = [],
   muted = false,
+  flagged = null,
   action,
 }: DishRowProps) {
   return (
@@ -38,7 +40,7 @@ export function DishRow({
             </span>
           )}
         </div>
-        <h4 className="mt-1.5 text-lg font-bold leading-snug text-ink">{name}</h4>
+        <h4 className="mt-1.5 break-words text-lg font-bold leading-snug text-ink">{name}</h4>
         <p className="mt-0.5 text-base font-semibold text-ink tabular-nums">{rupees(price)}</p>
         {(rating !== null || meta) && (
           <p className="mt-2 flex items-center gap-1.5 text-[13px] font-semibold text-muted tabular-nums">
@@ -52,7 +54,10 @@ export function DishRow({
             {meta && <span>{meta}</span>}
           </p>
         )}
-        {description && <p className="mt-2 line-clamp-2 text-[15px] leading-relaxed text-muted">{description}</p>}
+        {description && (
+          <p className="mt-2 line-clamp-2 break-words text-[15px] leading-relaxed text-muted">{description}</p>
+        )}
+        {flagged && <p className="mt-1 text-xs font-semibold text-faint">{flagged}</p>}
         {tags.length > 0 && (
           <ul className="mt-2.5 flex flex-wrap gap-1.5">
             {tags.map((tag) => (

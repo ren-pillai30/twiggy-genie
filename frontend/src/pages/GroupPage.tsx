@@ -7,6 +7,7 @@ import { DishRow } from '../components/DishRow'
 import { Button, Field, Label, Notice, inputClass } from '../components/ui'
 import { Wordmark } from '../components/Wordmark'
 import { rupees } from '../format'
+import { displayVendorText } from '../vendorText'
 
 const POLL_MS = 5000
 const SHARE_CODE = /^[A-Za-z0-9_-]{8,32}$/
@@ -91,7 +92,7 @@ export function GroupPage() {
                     price={dish.price}
                     dietType={dish.diet_type}
                     isJain={dish.is_jain}
-                    description={dish.untrusted_vendor_description}
+                    description={displayVendorText(dish.untrusted_vendor_description)}
                     meta={dish.category}
                     action={
                       <Button

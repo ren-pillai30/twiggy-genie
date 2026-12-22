@@ -99,6 +99,7 @@ _INJECTION_PHRASES = re.compile(
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+|\n+")
 _WHITESPACE = re.compile(r"\s+")
 REDACTION = "[removed]"
+LABEL_MAX_CHARS = 120
 
 
 def _words(text: str) -> str:
@@ -254,17 +255,31 @@ def _redact_sentences(text: str) -> str:
     return " ".join(kept)
 
 
-def sanitize_vendor_text(text: str | None, max_chars: int) -> str | None:
-    if not text:
-        return None
+def _neutralize(text: str) -> str:
     cleaned = unicodedata.normalize("NFKC", text)
     cleaned = _strip_controls(cleaned)
+    cleaned = cleaned.replace(REDACTION, " ")
     cleaned = _CONTROL_MARKERS.sub("\n", cleaned)
     cleaned = _redact_sentences(cleaned)
     cleaned = cleaned.replace("<", " ").replace(">", " ").replace("`", "'")
-    cleaned = _WHITESPACE.sub(" ", cleaned).strip()
-    if not cleaned:
+    return _WHITESPACE.sub(" ", cleaned).strip()
+
+
+def _truncate(text: str, max_chars: int) -> str:
+    return text if len(text) <= max_chars else text[: max_chars - 1].rstrip() + "…"
+
+
+def sanitize_vendor_text(text: str | None, max_chars: int) -> str | None:
+    if not text:
         return None
-    if len(cleaned) > max_chars:
-        cleaned = cleaned[: max_chars - 1].rstrip() + "…"
-    return cleaned
+    cleaned = _neutralize(text)
+    return _truncate(cleaned, max_chars) if cleaned else None
+
+
+def sanitize_vendor_label(text: str, max_chars: int = LABEL_MAX_CHARS) -> str:
+    cleaned = _neutralize(text)
+    return _truncate(cleaned, max_chars) if cleaned else REDACTION
+
+
+def is_redacted(text: str | None) -> bool:
+    return text is not None and REDACTION in text

@@ -1,4 +1,4 @@
-import { isRecord, request } from './client'
+import { ApiError, isRecord, request } from './client'
 import { streamSse } from './sse'
 import type {
   CartView,
@@ -75,6 +75,13 @@ function restaurantSearchPath(input: RestaurantQuery): string {
   return `/api/restaurants?${params.toString()}`
 }
 
+function expectList<T extends object>(payload: T, key: keyof T & string): T {
+  if (!Array.isArray(payload[key])) {
+    throw new ApiError(200, 'BAD_RESPONSE', 'The server sent an unexpected response.', null)
+  }
+  return payload
+}
+
 export function asChatEvent(event: { type: string; data: unknown }): ChatEvent | null {
   if (!isRecord(event.data) || !CHAT_EVENTS.has(event.type as ChatEvent['type'])) {
     return null
@@ -117,12 +124,14 @@ export const api = {
     request<EvalTokenResponse>('/api/eval/token', { method: 'POST', body: preferenceBody(input) }),
   me: (token: string) => request<UserOut>('/api/auth/me', { token }),
   searchRestaurants: (token: string, input: RestaurantQuery, signal?: AbortSignal) =>
-    request<SearchRestaurantsResponse>(restaurantSearchPath(input), { token, ...(signal ? { signal } : {}) }),
+    request<SearchRestaurantsResponse>(restaurantSearchPath(input), { token, ...(signal ? { signal } : {}) }).then(
+      (payload) => expectList(payload, 'restaurants'),
+    ),
   menu: (token: string, restaurantId: string, signal?: AbortSignal) =>
     request<MenuResponse>(`/api/restaurants/${encodeURIComponent(restaurantId)}/menu`, {
       token,
       ...(signal ? { signal } : {}),
-    }),
+    }).then((payload) => expectList(payload, 'dishes')),
   cart: (token: string) => request<CartView>('/api/cart', { token }),
   addToCart: (token: string, dishId: string, replaceCart: boolean) =>
     request<CartView>('/api/cart/items', {

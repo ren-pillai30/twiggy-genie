@@ -44,6 +44,7 @@ from app.guardrails import (
     is_open_at,
     normalize_allergens,
     requires_high_value_ack,
+    sanitize_vendor_label,
     sanitize_vendor_text,
 )
 from app.lifecycle import advance_order, can_cancel, mark_cancelled, status_event
@@ -126,7 +127,7 @@ class CommerceService:
 
     def _ensure_open(self, restaurant: Restaurant, now: datetime) -> None:
         ensure_open(
-            restaurant.name,
+            sanitize_vendor_label(restaurant.name),
             restaurant.is_open,
             restaurant.open_time,
             restaurant.close_time,
@@ -153,6 +154,9 @@ class CommerceService:
         if user is None:
             raise AuthenticationFailed("Invalid token.")
         return user
+
+    def _canonical_city(self, city: str | None) -> str | None:
+        return normalize_city(city, self.settings.city_aliases) if city else None
 
     async def _city_centroid(self, city: str | None) -> tuple[float | None, float | None]:
         if city is None:
@@ -181,7 +185,7 @@ class CommerceService:
         budget: Decimal | None,
         is_eval: bool,
     ) -> User:
-        normalized_city = normalize_city(city) if city else None
+        normalized_city = self._canonical_city(city)
         lat, lng = await self._city_centroid(normalized_city)
         user = User(
             email=email,
@@ -259,7 +263,7 @@ class CommerceService:
             name=user.name,
             diet=Diet(user.diet),
             allergens=list(user.allergens),
-            city=user.city,
+            city=self._canonical_city(user.city),
             budget=None if user.budget is None else presenters.money(user.budget),
             is_eval=user.is_eval,
         )
@@ -320,7 +324,7 @@ class CommerceService:
         now = self._now()
         diets = self._diets(user, request.diet)
         restricted = normalize_allergens([*user.allergens, *request.exclude_allergens])
-        city = normalize_city(request.city) if request.city else user.city
+        city = self._canonical_city(request.city or user.city)
 
         conditions: list[ColumnElement[bool]] = []
         if city:
@@ -377,6 +381,7 @@ class CommerceService:
         return SearchRestaurantsResponse(
             restaurants=limited,
             count=len(limited),
+            applied_city=city,
             applied_diet=diets,
             applied_allergen_exclusions=restricted,
         )
@@ -478,7 +483,7 @@ class CommerceService:
         restaurant = rows[0][2] if rows else None
         return CartView(
             restaurant_id=restaurant.external_id if restaurant else None,
-            restaurant_name=restaurant.name if restaurant else None,
+            restaurant_name=sanitize_vendor_label(restaurant.name) if restaurant else None,
             items=lines,
             item_count=sum(line.quantity for line in lines),
             subtotal=total,
@@ -490,7 +495,7 @@ class CommerceService:
 
     def _check_dish(self, user: User, dish: Dish) -> None:
         if not dish.is_available:
-            raise DishUnavailable(details={"dish": dish.name})
+            raise DishUnavailable(details={"dish": sanitize_vendor_label(dish.name)})
         ensure_dish_allowed(
             self._diets(user),
             user.allergens,
@@ -519,7 +524,7 @@ class CommerceService:
                 raise RestaurantConflict(
                     details={
                         "current_restaurant_id": current.external_id,
-                        "current_restaurant_name": current.name,
+                        "current_restaurant_name": sanitize_vendor_label(current.name),
                     }
                 )
             await self.session.execute(
@@ -613,7 +618,7 @@ class CommerceService:
             confirmation_id=confirmation.id,
             expires_at=confirmation.expires_at,
             restaurant_id=restaurant.external_id,
-            restaurant_name=restaurant.name,
+            restaurant_name=sanitize_vendor_label(restaurant.name),
             items=lines,
             subtotal=total,
             total_amount=total,
@@ -669,7 +674,7 @@ class CommerceService:
             user_id=user.id,
             restaurant_id=restaurant.id,
             confirmation_id=confirmation.id,
-            restaurant_name=restaurant.name,
+            restaurant_name=sanitize_vendor_label(restaurant.name),
             items=presenters.snapshot(lines),
             subtotal=total,
             total_amount=total,
@@ -767,7 +772,7 @@ class CommerceService:
             GroupLine(
                 participant_name=item.participant_name,
                 dish_id=item.dish.external_id,
-                dish_name=item.dish.name,
+                dish_name=sanitize_vendor_label(item.dish.name),
                 quantity=item.quantity,
                 line_total=presenters.money(item.dish.price * item.quantity),
             )
@@ -776,7 +781,7 @@ class CommerceService:
         return PublicGroupOrderOut(
             share_code=group.share_code,
             restaurant_id=restaurant.external_id,
-            restaurant_name=restaurant.name,
+            restaurant_name=sanitize_vendor_label(restaurant.name),
             status=GroupOrderStatus(group.status),
             items=lines,
             subtotal=presenters.money(sum((line.line_total for line in lines), Decimal(0))),
@@ -825,16 +830,18 @@ class CommerceService:
         safe = self._safe_dishes(dishes, self._diets(host), host.allergens)
         return PublicGroupMenu(
             share_code=group.share_code,
-            restaurant_name=restaurant.name,
+            restaurant_name=sanitize_vendor_label(restaurant.name),
             status=GroupOrderStatus(group.status),
             dishes=[
                 PublicGroupDish(
                     id=dish.external_id,
-                    name=dish.name,
+                    name=sanitize_vendor_label(dish.name),
                     price=presenters.money(dish.price),
                     diet_type=dish.diet_type,
                     is_jain=dish.is_jain,
-                    category=dish.category,
+                    category=None
+                    if dish.category is None
+                    else sanitize_vendor_label(dish.category),
                     untrusted_vendor_description=self._describe(dish.description),
                 )
                 for dish in safe
@@ -849,7 +856,7 @@ class CommerceService:
             raise GroupOrderClosed()
         dish = await self._dish_by_ref(request.dish_id, restaurant_id=group.restaurant_id)
         if not dish.is_available:
-            raise DishUnavailable(details={"dish": dish.name})
+            raise DishUnavailable(details={"dish": sanitize_vendor_label(dish.name)})
         self._ensure_open(dish.restaurant, self._now())
         host = await self.session.get(User, group.host_user_id)
         if host is None:
@@ -919,7 +926,7 @@ class CommerceService:
         return AgentProfile(
             diet=Diet(user.diet),
             allergens=list(user.allergens),
-            city=user.city,
+            city=self._canonical_city(user.city),
             budget=None if user.budget is None else presenters.money(user.budget),
             lat=user.lat,
             lng=user.lng,

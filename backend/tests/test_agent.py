@@ -227,7 +227,7 @@ async def test_history_and_cart_context_support_follow_up_edits(
         ("assistant", "Added one Aloo Paratha."),
         ("user", "make it two"),
     ]
-    assert f"1 x Aloo Paratha (dish_id {dish.external_id})" in replay.context
+    assert f'1 x "Aloo Paratha" (dish_id {dish.external_id})' in replay.context
     assert named(second, "cart_updated")[0]["cart"]["item_count"] == 2
 
 
@@ -258,7 +258,7 @@ async def test_dynamic_context_has_time_weather_and_favourites(
     assert "20:15 IST" in context
     assert "dinner time" in context
     assert "rainy, 31°C" in context
-    assert "Past favourites: Rava Idli" in context
+    assert 'Past favourites (quoted vendor data): "Rava Idli"' in context
     assert "allergens: peanut" in context
     assert "Budget: ₹400.00" in context
     assert "High-value threshold: ₹2,000" in context

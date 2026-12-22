@@ -190,11 +190,13 @@ export interface RestaurantSummary {
   safe_dish_count: number
   min_safe_price: number | null
   untrusted_vendor_description: string | null
+  vendor_text_redacted: boolean
 }
 
 export interface SearchRestaurantsResponse {
   restaurants: RestaurantSummary[]
   count: number
+  applied_city: string | null
   applied_diet: Diet[]
   applied_allergen_exclusions: string[]
 }
@@ -214,6 +216,7 @@ export interface MenuDish {
   safe_for_user: boolean
   blocked_reasons: string[]
   untrusted_vendor_description: string | null
+  vendor_text_redacted: boolean
 }
 
 export interface MenuResponse {
