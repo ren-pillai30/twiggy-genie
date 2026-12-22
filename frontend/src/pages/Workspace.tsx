@@ -9,6 +9,7 @@ import { ConfirmationCard } from '../components/ConfirmationCard'
 import { Dialog } from '../components/Dialog'
 import { GeniePane } from '../components/GeniePane'
 import { GroupPanel } from '../components/GroupPanel'
+import { OrderBill } from '../components/OrderBill'
 import { Toast } from '../components/Toast'
 import { OrderCard, TracePane } from '../components/TracePane'
 import { useGenie } from '../hooks/useGenie'
@@ -142,7 +143,10 @@ export function Workspace({ token }: { token: string }) {
                   onPreview={review}
                   onError={report}
                 />
-                <OrderCard token={token} order={state.order} onStatus={onOrderStatus} />
+                <div className="space-y-6">
+                  <OrderCard token={token} order={state.order} onStatus={onOrderStatus} />
+                  {state.order && <OrderBill order={state.order} />}
+                </div>
               </div>
             }
           />

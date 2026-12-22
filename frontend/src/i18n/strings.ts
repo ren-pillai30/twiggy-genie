@@ -138,6 +138,11 @@ const en = {
   etaAtReview: 'Shown at review',
   reviewAndPlace: 'Review & place order',
   reviewTitle: 'Review order',
+  bill: 'Bill',
+  scanToPay: 'Scan to pay with UPI',
+  openTestPayment: 'Open the test payment page',
+  testPaymentNote: 'Test only. No money is charged.',
+  billCancelled: 'Order cancelled. Nothing to pay.',
 } as const
 
 export type Strings = { [K in keyof typeof en]: (typeof en)[K] extends readonly string[] ? readonly string[] : string }
@@ -278,6 +283,11 @@ const hinglish: Strings = {
   etaAtReview: 'Review par dikhega',
   reviewAndPlace: 'Review karke order karo',
   reviewTitle: 'Order dekho',
+  bill: 'Bill',
+  scanToPay: 'UPI se pay karne ke liye scan karo',
+  openTestPayment: 'Test payment page kholo',
+  testPaymentNote: 'Sirf test hai. Koi paisa nahi katega.',
+  billCancelled: 'Order cancel ho gaya. Kuch pay nahi karna.',
 }
 
 export const STRINGS: Record<Language, Strings> = { english: en, hinglish }

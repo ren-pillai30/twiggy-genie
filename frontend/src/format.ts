@@ -7,6 +7,8 @@ const RUPEE = new Intl.NumberFormat('en-IN', {
 
 const TIME = new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit' })
 
+const DATE_TIME = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+
 export function rupees(amount: number): string {
   return RUPEE.format(amount)
 }
@@ -14,6 +16,11 @@ export function rupees(amount: number): string {
 export function clock(iso: string): string {
   const date = new Date(iso)
   return Number.isNaN(date.getTime()) ? '' : TIME.format(date)
+}
+
+export function dateTime(iso: string): string {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? '' : DATE_TIME.format(date)
 }
 
 export function twelveHour(hhmm: string): string {

@@ -5,6 +5,7 @@ import { clock, compactJson, rupees, statusLabel } from '../format'
 import { useOrderEvents } from '../hooks/useOrderEvents'
 import { useLanguage } from '../i18n/context'
 import type { TraceEntry } from '../state/genie'
+import { OrderBill } from './OrderBill'
 import { Button, SectionTitle } from './ui'
 
 const FLOW: OrderStatus[] = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED']
@@ -149,6 +150,7 @@ export function TracePane({ token, trace, order, usage, onStatus }: TracePanePro
   return (
     <div className="space-y-6">
       <OrderCard token={token} order={order} onStatus={onStatus} />
+      {order && <OrderBill order={order} />}
       <section className="rounded-2xl border border-line bg-canvas p-5 shadow-[var(--shadow-card)]" aria-label={strings.trace}>
         <SectionTitle
           title={strings.toolTrace}

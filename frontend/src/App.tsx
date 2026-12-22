@@ -3,6 +3,7 @@ import { useAuth } from './auth/context'
 import { BouncingDotsLoader } from './components/BouncingDotsLoader'
 import { AuthPage } from './pages/AuthPage'
 import { GroupPage } from './pages/GroupPage'
+import { TestPaymentPage } from './pages/TestPaymentPage'
 import { Workspace } from './pages/Workspace'
 
 function Home() {
@@ -21,6 +22,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/g/:code" element={<GroupPage />} />
+      <Route path="/pay/:reference" element={<TestPaymentPage />} />
       <Route path="*" element={<Home />} />
     </Routes>
   )
