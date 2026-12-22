@@ -117,7 +117,7 @@ class SearchRestaurantsRequest(StrictModel):
     max_price: Budget | None = None
     min_rating: Annotated[float, Field(ge=0, le=5)] | None = None
     min_spice_level: SpiceLevel | None = None
-    open_now: bool = True
+    open_now: bool = False
     limit: Annotated[int, Field(ge=1, le=50)] | None = None
 
 
@@ -130,6 +130,7 @@ class RestaurantSummary(BaseModel):
     rating: float
     price_band: int | None
     is_open_now: bool
+    opens_at: str | None
     open_time: str | None
     close_time: str | None
     distance_km: float | None

@@ -16,6 +16,20 @@ export function clock(iso: string): string {
   return Number.isNaN(date.getTime()) ? '' : TIME.format(date)
 }
 
+export function twelveHour(hhmm: string): string {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(hhmm)
+  if (!match) {
+    return hhmm
+  }
+  const hours = Number(match[1])
+  const suffix = hours >= 12 ? 'PM' : 'AM'
+  return `${hours % 12 || 12}:${match[2]} ${suffix}`
+}
+
+export function closedLabel(opensAt: string | null, opensAtLabel: string, closedText: string): string {
+  return opensAt ? `${opensAtLabel} ${twelveHour(opensAt)}` : closedText
+}
+
 export function statusLabel(status: string): string {
   return status
     .toLowerCase()

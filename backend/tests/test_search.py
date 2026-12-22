@@ -1,10 +1,11 @@
+from datetime import time
 from decimal import Decimal
 
 import pytest
 from httpx import AsyncClient
 
 from app.geo import haversine_km
-from tests.conftest import Catalog, TokenFactory
+from tests.conftest import Catalog, FrozenClock, TokenFactory
 
 
 async def test_search_counts_only_safe_dishes(
@@ -53,7 +54,14 @@ async def test_search_filters_closed_query_and_price(
     await catalog.dish(other, name="Masala Dosa", price=Decimal("90.00"))
     headers = await eval_user()
     biryani = await client.get("/api/restaurants", params={"query": "biryani"}, headers=headers)
-    assert [item["name"] for item in biryani.json()["restaurants"]] == ["Biryani Point"]
+    assert [item["name"] for item in biryani.json()["restaurants"]] == [
+        "Biryani Point",
+        "Biryani Closed",
+    ]
+    open_biryani = await client.get(
+        "/api/restaurants", params={"query": "biryani", "open_now": "true"}, headers=headers
+    )
+    assert [item["name"] for item in open_biryani.json()["restaurants"]] == ["Biryani Point"]
     cuisine = await client.get("/api/restaurants", params={"cuisine": "south"}, headers=headers)
     assert [item["name"] for item in cuisine.json()["restaurants"]] == ["Dosa Corner"]
     cheap = await client.get("/api/restaurants", params={"max_price": 100}, headers=headers)
@@ -129,3 +137,24 @@ async def test_menu_unknown_restaurant(client: AsyncClient, eval_user: TokenFact
         "/api/restaurants/00000000-0000-0000-0000-000000000000/menu", headers=headers
     )
     assert response.status_code == 404
+
+
+async def test_closed_restaurants_are_listed_with_opening_time_unless_open_now(
+    client: AsyncClient, catalog: Catalog, eval_user: TokenFactory, clock: FrozenClock
+) -> None:
+    clock.set_local(8, 30)
+    lunch = await catalog.restaurant(name="Lunch Place", open_time=time(10), close_time=time(23))
+    late = await catalog.restaurant(name="Late Place", open_time=time(18), close_time=time(2))
+    shut = await catalog.restaurant(name="Shut Place", is_open=False)
+    for restaurant in (lunch, late, shut):
+        await catalog.dish(restaurant)
+    headers = await eval_user()
+    body = (await client.get("/api/restaurants", headers=headers)).json()
+    by_name = {item["name"]: item for item in body["restaurants"]}
+    assert set(by_name) == {"Lunch Place", "Late Place", "Shut Place"}
+    assert not any(item["is_open_now"] for item in by_name.values())
+    assert by_name["Lunch Place"]["opens_at"] == "10:00"
+    assert by_name["Late Place"]["opens_at"] == "18:00"
+    assert by_name["Shut Place"]["opens_at"] is None
+    open_now = await client.get("/api/restaurants", params={"open_now": "true"}, headers=headers)
+    assert open_now.json()["restaurants"] == []

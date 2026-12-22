@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 import type { RestaurantSummary } from '../api/types'
-import { rupees } from '../format'
+import { closedLabel, rupees } from '../format'
 import { useLanguage } from '../i18n/context'
 import { StarIcon } from './ui'
 
@@ -27,9 +27,7 @@ export function RestaurantCard({ restaurant }: { restaurant: RestaurantSummary }
   const { strings } = useLanguage()
   const closed = !restaurant.is_open_now
   const highlight = closed
-    ? restaurant.open_time
-      ? `${strings.closed} · ${strings.opensAt} ${restaurant.open_time}`
-      : strings.closed
+    ? closedLabel(restaurant.opens_at, strings.opensAt, strings.closed)
     : restaurant.min_safe_price !== null
       ? `${rupees(restaurant.min_safe_price)} ${strings.onwards}`
       : `${restaurant.safe_dish_count} ${strings.dishesForYou}`

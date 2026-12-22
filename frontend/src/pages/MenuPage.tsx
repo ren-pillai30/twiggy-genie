@@ -8,6 +8,7 @@ import { DishRow } from '../components/DishRow'
 import { QuantityStepper } from '../components/QuantityStepper'
 import { ICONS } from '../components/icons'
 import { Button, DietMark, Icon, Notice, StarIcon } from '../components/ui'
+import { closedLabel, twelveHour } from '../format'
 import { useLanguage } from '../i18n/context'
 import { displayVendorText } from '../vendorText'
 
@@ -200,8 +201,8 @@ export function MenuPage({ token, cart, onCart }: MenuPageProps) {
             </p>
             <p className={`text-sm font-bold ${closed ? 'text-alert' : 'text-veg'}`}>
               {closed
-                ? `${strings.closed}${restaurant.open_time ? ` · ${strings.opensAt} ${restaurant.open_time}` : ''}`
-                : `${strings.openNow}${restaurant.close_time ? ` · ${strings.openUntil} ${restaurant.close_time}` : ''}`}
+                ? closedLabel(restaurant.opens_at, strings.opensAt, strings.closed)
+                : `${strings.openNow}${restaurant.close_time ? ` · ${strings.openUntil} ${twelveHour(restaurant.close_time)}` : ''}`}
             </p>
           </div>
           <div className="shrink-0 rounded-xl border border-line px-3 py-2 text-center tabular-nums">
@@ -347,7 +348,7 @@ export function MenuPage({ token, cart, onCart }: MenuPageProps) {
                               {!orderable && (
                                 <span className="mt-2 text-center text-[11px] font-semibold text-faint">
                                   {closed
-                                    ? strings.closed
+                                    ? closedLabel(restaurant.opens_at, strings.opensAt, strings.closed)
                                     : !dish.is_available
                                       ? strings.unavailable
                                       : strings.notForYou}

@@ -76,6 +76,7 @@ def restaurant_summary(
         rating=restaurant.rating,
         price_band=restaurant.price_band,
         is_open_now=is_open_now,
+        opens_at=_clock(restaurant.open_time) if restaurant.is_open and not is_open_now else None,
         open_time=_clock(restaurant.open_time),
         close_time=_clock(restaurant.close_time),
         distance_km=None if distance_km is None else round(distance_km, 2),

@@ -183,6 +183,7 @@ export interface RestaurantSummary {
   rating: number
   price_band: number | null
   is_open_now: boolean
+  opens_at: string | null
   open_time: string | null
   close_time: string | null
   distance_km: number | null

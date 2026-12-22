@@ -5,6 +5,7 @@ import type { Diet, RestaurantSummary, UserOut } from '../api/types'
 import { RestaurantCard, RestaurantCardSkeleton } from '../components/RestaurantCard'
 import { ICONS } from '../components/icons'
 import { Button, Chip, Icon, Notice } from '../components/ui'
+import { twelveHour } from '../format'
 import { useDebounced } from '../hooks/useDebounced'
 import { useLanguage } from '../i18n/context'
 
@@ -35,7 +36,13 @@ interface SearchResult {
   key: string
   restaurants: RestaurantSummary[] | null
   city: string | null
+  openingTimes: string[]
   error: string | null
+}
+
+function openingTimes(restaurants: RestaurantSummary[]): string[] {
+  const times = new Set(restaurants.flatMap((restaurant) => (restaurant.opens_at ? [restaurant.opens_at] : [])))
+  return [...times].sort()
 }
 
 const INITIAL_FILTERS: Filters = { openNow: false, topRated: false, budget: false, diet: null, allergens: [] }
@@ -66,6 +73,7 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
   const restaurants = current?.restaurants ?? null
   const error = current?.error ?? null
   const city = current?.city ?? user?.city ?? null
+  const hours = (current?.openingTimes ?? []).map(twelveHour)
   const narrowed = search.trim() !== '' || JSON.stringify(filters) !== JSON.stringify(INITIAL_FILTERS)
   const resetFilters = () => {
     setSearch('')
@@ -76,15 +84,26 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
     const abort = new AbortController()
     api
       .searchRestaurants(token, request, abort.signal)
-      .then((response) =>
-        setResult({ key: requestKey, restaurants: response.restaurants, city: response.applied_city, error: null }),
-      )
+      .then(async (response) => {
+        const needsHours = request.openNow && response.restaurants.length === 0
+        const fallback = needsHours
+          ? await api.searchRestaurants(token, { ...request, openNow: false }, abort.signal)
+          : null
+        setResult({
+          key: requestKey,
+          restaurants: response.restaurants,
+          city: response.applied_city,
+          openingTimes: fallback ? openingTimes(fallback.restaurants) : [],
+          error: null,
+        })
+      })
       .catch((caught: unknown) => {
         if (!abort.signal.aborted) {
           setResult({
             key: requestKey,
             restaurants: null,
             city: null,
+            openingTimes: [],
             error: caught instanceof ApiError ? caught.message : strings.loadFailed,
           })
         }
@@ -192,6 +211,18 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
             {Array.from({ length: SKELETONS }, (_, index) => (
               <RestaurantCardSkeleton key={index} />
             ))}
+          </div>
+        ) : sorted.length === 0 && filters.openNow ? (
+          <div className="flex flex-col items-center gap-4 rounded-2xl bg-strip px-6 py-10 text-center">
+            <p className="text-[15px] font-bold text-ink-strong">{strings.noneOpenNow}</p>
+            {hours.length > 0 && (
+              <p className="text-[15px] font-medium text-muted tabular-nums">
+                {strings.opensLater} {hours.join(` ${strings.or} `)} IST.
+              </p>
+            )}
+            <Button variant="outline" onClick={() => toggle('openNow')}>
+              {strings.turnOffOpenNow}
+            </Button>
           </div>
         ) : sorted.length === 0 ? (
           <div className="flex flex-col items-center gap-4 rounded-2xl bg-strip px-6 py-10 text-center">
