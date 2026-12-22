@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 15
     env:
       ENVIRONMENT: test
-      DATABASE_URL: sqlite+aiosqlite:///:memory:
+      DATABASE_URL: "sqlite+aiosqlite:///:memory:"
       RATE_LIMIT_ENABLED: "false"
     steps:
       - uses: actions/checkout@v4
