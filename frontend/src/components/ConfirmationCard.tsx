@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import type { PreviewOrderResponse } from '../api/types'
 import { clock, rupees } from '../format'
 import { useLanguage } from '../i18n/context'
+import { BouncingDotsLoader } from './BouncingDotsLoader'
 import { Button, Label } from './ui'
 
 interface ConfirmationCardProps {
@@ -84,6 +85,7 @@ export function ConfirmationCard({ preview, onConfirm, onDismiss }: Confirmation
           </label>
         </div>
       )}
+      {submitting && <BouncingDotsLoader compact className="px-4 pb-4" />}
       <div className="flex gap-2 border-t border-line p-4">
         <Button className="flex-1 py-3" disabled={blocked || submitting} onClick={() => void confirm()}>
           {strings.confirm}

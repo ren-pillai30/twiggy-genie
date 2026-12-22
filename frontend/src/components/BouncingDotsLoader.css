@@ -1,0 +1,144 @@
+/*
+  From Uiverse.io by mobinkakei - https://uiverse.io/mobinkakei/grumpy-turtle-41
+  MIT License, Copyright (c) mobinkakei (Mobeen)
+*/
+.tg-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.tg-loader-stage {
+  width: 200px;
+  height: 68px;
+}
+
+.tg-loader-wrapper {
+  width: 200px;
+  height: 60px;
+  position: relative;
+  z-index: 1;
+}
+
+.tg-loader-compact {
+  gap: 8px;
+}
+
+.tg-loader-compact .tg-loader-stage {
+  width: 80px;
+  height: 28px;
+}
+
+.tg-loader-compact .tg-loader-wrapper {
+  transform: scale(0.4);
+  transform-origin: 0 0;
+}
+
+.tg-loader-circle {
+  width: 20px;
+  height: 20px;
+  position: absolute;
+  border-radius: 50%;
+  background-color: currentColor;
+  left: 15%;
+  transform-origin: 50%;
+  animation: tg-circle7124 0.5s alternate infinite ease;
+}
+
+.tg-loader-circle:nth-child(2) {
+  left: 45%;
+  animation-delay: 0.2s;
+}
+
+.tg-loader-circle:nth-child(3) {
+  left: auto;
+  right: 15%;
+  animation-delay: 0.3s;
+}
+
+.tg-loader-shadow {
+  width: 20px;
+  height: 4px;
+  border-radius: 50%;
+  background-color: rgba(0, 0, 0, 0.9);
+  position: absolute;
+  top: 62px;
+  transform-origin: 50%;
+  z-index: -1;
+  left: 15%;
+  filter: blur(1px);
+  animation: tg-shadow046 0.5s alternate infinite ease;
+}
+
+.tg-loader-shadow:nth-child(4) {
+  left: 15%;
+}
+
+.tg-loader-shadow:nth-child(5) {
+  left: 45%;
+  animation-delay: 0.2s;
+}
+
+.tg-loader-shadow:nth-child(6) {
+  left: auto;
+  right: 15%;
+  animation-delay: 0.3s;
+}
+
+@keyframes tg-circle7124 {
+  0% {
+    top: 60px;
+    height: 5px;
+    border-radius: 50px 50px 25px 25px;
+    transform: scaleX(1.7);
+  }
+
+  40% {
+    height: 20px;
+    border-radius: 50%;
+    transform: scaleX(1);
+  }
+
+  100% {
+    top: 0%;
+  }
+}
+
+@keyframes tg-shadow046 {
+  0% {
+    transform: scaleX(1.5);
+  }
+
+  40% {
+    transform: scaleX(1);
+    opacity: 0.7;
+  }
+
+  100% {
+    transform: scaleX(0.2);
+    opacity: 0.4;
+  }
+}
+
+@keyframes tg-loader-pulse {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tg-loader-circle {
+    top: 40px;
+    animation: tg-loader-pulse 1.2s alternate infinite ease-in-out !important;
+  }
+
+  .tg-loader-shadow {
+    opacity: 0.4;
+    animation: none !important;
+  }
+}

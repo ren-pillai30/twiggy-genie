@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { ApiError } from '../api/client'
 import { api, type RestaurantQuery } from '../api/endpoints'
 import type { Diet, RestaurantSummary, UserOut } from '../api/types'
-import { RestaurantCard, RestaurantCardSkeleton } from '../components/RestaurantCard'
+import { BouncingDotsLoader } from '../components/BouncingDotsLoader'
+import { RestaurantCard } from '../components/RestaurantCard'
 import { ICONS } from '../components/icons'
 import { Button, Chip, Icon, Notice } from '../components/ui'
 import { twelveHour } from '../format'
@@ -15,7 +16,6 @@ const ALLERGEN_FILTERS = ['peanut', 'dairy', 'gluten', 'tree_nut', 'soy'] as con
 const TOP_RATED = 4
 const BUDGET_CAP = 300
 const SEARCH_DEBOUNCE_MS = 300
-const SKELETONS = 8
 const RESULT_LIMIT = 50
 const FAST_ETA = 60
 const STAGGER_MS = 20
@@ -222,11 +222,7 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
             </Button>
           </div>
         ) : sorted === null ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4">
-            {Array.from({ length: SKELETONS }, (_, index) => (
-              <RestaurantCardSkeleton key={index} />
-            ))}
-          </div>
+          <BouncingDotsLoader className="py-20" />
         ) : sorted.length === 0 && filters.openNow ? (
           <div className="flex flex-col items-center gap-4 rounded-2xl bg-strip px-6 py-10 text-center">
             <p className="text-[15px] font-bold text-ink-strong">{strings.noneOpenNow}</p>

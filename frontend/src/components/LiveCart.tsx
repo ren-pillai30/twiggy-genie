@@ -3,6 +3,7 @@ import type { CartView } from '../api/types'
 import { rupees } from '../format'
 import { useLanguage } from '../i18n/context'
 import { HIGH_VALUE_LIMIT, spendLevel, type SpendLevel } from '../menu/budget'
+import { BouncingDotsLoader } from './BouncingDotsLoader'
 import { QuantityStepper } from './QuantityStepper'
 import { ICONS } from './icons'
 import { Button, DietMark, Icon } from './ui'
@@ -69,6 +70,8 @@ function HighValueBadge({ cart }: { cart: CartView }) {
 
 interface LiveCartProps {
   cart: CartView | null
+  loading: boolean
+  reviewing: boolean
   budget: number | null
   etaMinutes: number | null
   maxQuantity: number
@@ -82,6 +85,8 @@ interface LiveCartProps {
 
 export function LiveCart({
   cart,
+  loading,
+  reviewing,
   budget,
   etaMinutes,
   maxQuantity,
@@ -93,6 +98,14 @@ export function LiveCart({
   onPick,
 }: LiveCartProps) {
   const { strings } = useLanguage()
+
+  if (loading) {
+    return (
+      <section aria-label={strings.cart} className="rounded-2xl border border-line p-8">
+        <BouncingDotsLoader compact />
+      </section>
+    )
+  }
 
   if (!cart || cart.items.length === 0) {
     return (
@@ -160,6 +173,7 @@ export function LiveCart({
         </dl>
         <BudgetMeter total={cart.total_amount} budget={budget} />
         <HighValueBadge cart={cart} />
+        {reviewing && <BouncingDotsLoader compact />}
         <Button className="w-full py-3" disabled={busy || reviewDisabled} onClick={onReview}>
           {strings.reviewAndPlace}
         </Button>

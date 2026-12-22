@@ -1,5 +1,6 @@
 import { Route, Routes } from 'react-router'
 import { useAuth } from './auth/context'
+import { BouncingDotsLoader } from './components/BouncingDotsLoader'
 import { AuthPage } from './pages/AuthPage'
 import { GroupPage } from './pages/GroupPage'
 import { Workspace } from './pages/Workspace'
@@ -8,8 +9,8 @@ function Home() {
   const { token, loading } = useAuth()
   if (loading) {
     return (
-      <div className="flex min-h-full items-center justify-center p-8">
-        <span className="h-8 w-8 animate-spin rounded-full border-[3px] border-strip border-t-brand" role="status" aria-label="Loading" />
+      <div className="flex min-h-dvh items-center justify-center p-8">
+        <BouncingDotsLoader />
       </div>
     )
   }

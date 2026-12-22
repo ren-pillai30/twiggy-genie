@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import type { CartView, MenuDish, MenuResponse, UserOut } from '../api/types'
+import { BouncingDotsLoader } from '../components/BouncingDotsLoader'
 import { CategoryIndex, CategoryStrip } from '../components/CategoryNav'
 import { Dialog } from '../components/Dialog'
 import { DishRow } from '../components/DishRow'
@@ -28,6 +29,7 @@ interface MenuPageProps {
   token: string
   user: UserOut | null
   cart: CartView | null
+  cartLoading: boolean
   genieBusy: boolean
   onCart: (cart: CartView) => void
   onReview: () => Promise<void>
@@ -44,23 +46,7 @@ function describeError(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback
 }
 
-function MenuSkeleton() {
-  return (
-    <div aria-hidden="true" className="mx-auto flex max-w-[1360px] animate-pulse gap-6 px-4 pt-6 sm:px-6">
-      <div className="hidden h-80 w-[220px] shrink-0 rounded-2xl bg-strip lg:block" />
-      <div className="min-w-0 flex-1 space-y-4">
-        <div className="h-40 rounded-2xl bg-strip" />
-        <div className="h-11 rounded-xl bg-strip" />
-        <div className="h-28 rounded-2xl bg-strip" />
-        <div className="h-28 rounded-2xl bg-strip" />
-        <div className="h-28 rounded-2xl bg-strip" />
-      </div>
-      <div className="hidden h-64 w-[320px] shrink-0 rounded-2xl bg-strip xl:block" />
-    </div>
-  )
-}
-
-export function MenuPage({ token, user, cart, genieBusy, onCart, onReview, onAsk }: MenuPageProps) {
+export function MenuPage({ token, user, cart, cartLoading, genieBusy, onCart, onReview, onAsk }: MenuPageProps) {
   const { restaurantId = '' } = useParams()
   const navigate = useNavigate()
   const { strings } = useLanguage()
@@ -71,6 +57,7 @@ export function MenuPage({ token, user, cart, genieBusy, onCart, onReview, onAsk
   const [sort, setSort] = useState<MenuSort>('recommended')
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [pending, setPending] = useState(false)
+  const [reviewing, setReviewing] = useState(false)
   const [conflictDish, setConflictDish] = useState<MenuDish | null>(null)
   const [attempt, setAttempt] = useState(0)
 
@@ -132,9 +119,11 @@ export function MenuPage({ token, user, cart, genieBusy, onCart, onReview, onAsk
 
   const review = async () => {
     setPending(true)
+    setReviewing(true)
     try {
       await onReview()
     } finally {
+      setReviewing(false)
       setPending(false)
     }
   }
@@ -176,7 +165,7 @@ export function MenuPage({ token, user, cart, genieBusy, onCart, onReview, onAsk
   }
 
   if (!menu) {
-    return <MenuSkeleton />
+    return <BouncingDotsLoader className="px-4 py-24" />
   }
 
   const { restaurant } = menu
@@ -315,6 +304,8 @@ export function MenuPage({ token, user, cart, genieBusy, onCart, onReview, onAsk
         <aside className="sticky top-[calc(var(--header-h)+1.25rem)] hidden w-[320px] shrink-0 xl:block">
           <LiveCart
             cart={cart}
+            loading={cartLoading}
+            reviewing={reviewing}
             budget={user?.budget ?? null}
             etaMinutes={cartIsHere ? restaurant.eta_minutes : null}
             maxQuantity={MAX_QUANTITY}

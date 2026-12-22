@@ -29,6 +29,7 @@ export interface GenieState {
   entries: ChatEntry[]
   trace: TraceEntry[]
   cart: CartView | null
+  cartLoading: boolean
   preview: PreviewOrderResponse | null
   order: OrderOut | null
   streaming: boolean
@@ -41,6 +42,7 @@ export type GenieAction =
   | { type: 'stream_end' }
   | { type: 'notice'; id: string; text: string; tone: ChatEntry['tone'] }
   | { type: 'cart_loaded'; cart: CartView }
+  | { type: 'cart_failed' }
   | { type: 'preview_loaded'; preview: PreviewOrderResponse }
   | { type: 'preview_cleared' }
   | { type: 'order_set'; order: OrderOut }
@@ -51,6 +53,7 @@ export const initialGenieState: GenieState = {
   entries: [],
   trace: [],
   cart: null,
+  cartLoading: true,
   preview: null,
   order: null,
   streaming: false,
@@ -120,7 +123,7 @@ function applyEvent(state: GenieState, event: ChatEvent, at: number): GenieState
       return { ...state, trace, preview }
     }
     case 'cart_updated':
-      return { ...state, cart: event.data.cart, preview: null }
+      return { ...state, cart: event.data.cart, cartLoading: false, preview: null }
     case 'order_placed':
       return { ...state, order: event.data.order, preview: null }
     case 'error':
@@ -176,7 +179,9 @@ export function genieReducer(state: GenieState, action: GenieAction): GenieState
         entries: [...state.entries, { id: action.id, role: 'notice', text: action.text, tone: action.tone }],
       }
     case 'cart_loaded':
-      return { ...state, cart: action.cart }
+      return { ...state, cart: action.cart, cartLoading: false }
+    case 'cart_failed':
+      return { ...state, cartLoading: false }
     case 'preview_loaded':
       return { ...state, preview: action.preview }
     case 'preview_cleared':

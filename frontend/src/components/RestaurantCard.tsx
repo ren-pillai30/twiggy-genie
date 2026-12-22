@@ -72,16 +72,3 @@ export function RestaurantCard({ restaurant }: { restaurant: RestaurantSummary }
     </Link>
   )
 }
-
-export function RestaurantCardSkeleton() {
-  return (
-    <div aria-hidden="true" className="animate-pulse">
-      <div className="h-[170px] rounded-2xl bg-strip" />
-      <div className="mt-3 space-y-2 px-3">
-        <div className="h-4 w-3/4 rounded bg-strip" />
-        <div className="h-4 w-1/2 rounded bg-strip" />
-        <div className="h-4 w-2/3 rounded bg-strip" />
-      </div>
-    </div>
-  )
-}

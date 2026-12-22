@@ -100,6 +100,7 @@ export function Workspace({ token }: { token: string }) {
                 token={token}
                 user={user}
                 cart={state.cart}
+                cartLoading={state.cartLoading}
                 genieBusy={state.streaming}
                 onCart={updateCart}
                 onReview={review}
@@ -135,6 +136,7 @@ export function Workspace({ token }: { token: string }) {
                 <CartPane
                   token={token}
                   cart={state.cart}
+                  loading={state.cartLoading}
                   busy={state.streaming}
                   onCart={updateCart}
                   onPreview={review}

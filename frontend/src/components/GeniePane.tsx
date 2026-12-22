@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type Keyboard
 import { useSpeech } from '../hooks/useSpeech'
 import { useLanguage } from '../i18n/context'
 import type { ChatEntry } from '../state/genie'
+import { BouncingDotsLoader } from './BouncingDotsLoader'
 import { ICONS } from './icons'
 import { Button, Chip, Icon } from './ui'
 
@@ -38,7 +39,7 @@ function Bubble({ entry }: { entry: ChatEntry }) {
             : 'rounded-2xl rounded-bl-md bg-strip text-ink'
         }`}
       >
-        {entry.text || <span className="animate-pulse text-faint">…</span>}
+        {entry.text || <BouncingDotsLoader compact />}
       </div>
     </div>
   )

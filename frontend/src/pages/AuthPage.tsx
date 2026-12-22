@@ -3,6 +3,7 @@ import { ApiError } from '../api/client'
 import type { Preferences } from '../api/endpoints'
 import { useAuth } from '../auth/context'
 import { useLanguage } from '../i18n/context'
+import { BouncingDotsLoader } from '../components/BouncingDotsLoader'
 import { PreferenceFields } from '../components/PreferenceFields'
 import { Button, Field, Notice, inputClass } from '../components/ui'
 import { Wordmark } from '../components/Wordmark'
@@ -117,6 +118,7 @@ export function AuthPage() {
             )}
             {mode !== 'login' && <PreferenceFields value={preferences} onChange={setPreferences} />}
             {error && <Notice tone="error">{error}</Notice>}
+            {busy && <BouncingDotsLoader compact />}
             <Button type="submit" className="w-full py-3.5 uppercase tracking-wide" disabled={busy}>
               {mode === 'guest' ? 'Continue as guest' : mode === 'login' ? 'Sign in' : 'Create account'}
             </Button>

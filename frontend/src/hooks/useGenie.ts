@@ -59,6 +59,7 @@ export function useGenie(token: string): GenieControls {
     try {
       dispatch({ type: 'cart_loaded', cart: await api.cart(token) })
     } catch (error) {
+      dispatch({ type: 'cart_failed' })
       report(error)
     }
   }, [token, report])

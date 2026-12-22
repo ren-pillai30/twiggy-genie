@@ -1,8 +1,10 @@
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { api } from '../api/endpoints'
 import type { CartView } from '../api/types'
 import { rupees } from '../format'
 import { useLanguage } from '../i18n/context'
+import { BouncingDotsLoader } from './BouncingDotsLoader'
 import { QuantityStepper } from './QuantityStepper'
 import { ICONS } from './icons'
 import { Button, DietMark, Icon } from './ui'
@@ -12,6 +14,7 @@ const MAX_QUANTITY = 20
 interface CartPaneProps {
   token: string
   cart: CartView | null
+  loading: boolean
   busy: boolean
   onCart: (cart: CartView) => void
   onPreview: () => Promise<void>
@@ -21,12 +24,14 @@ interface CartPaneProps {
 export function CartPane({
   token,
   cart,
+  loading,
   busy,
   onCart,
   onPreview,
   onError,
 }: CartPaneProps) {
   const { strings } = useLanguage()
+  const [reviewing, setReviewing] = useState(false)
   const items = cart?.items ?? []
 
   const mutate = async (action: () => Promise<CartView>) => {
@@ -37,9 +42,20 @@ export function CartPane({
     }
   }
 
+  const review = async () => {
+    setReviewing(true)
+    try {
+      await onPreview()
+    } finally {
+      setReviewing(false)
+    }
+  }
+
   return (
     <section className="rounded-2xl border border-line bg-canvas shadow-[var(--shadow-card)]" aria-label={strings.cart}>
-      {items.length === 0 ? (
+      {loading ? (
+        <BouncingDotsLoader className="px-6 py-16" />
+      ) : items.length === 0 ? (
         <div className="flex flex-col items-center px-6 py-14 text-center">
           <span className="flex h-16 w-16 items-center justify-center rounded-full bg-strip text-faint">
             <Icon path={ICONS.cart} className="h-8 w-8" />
@@ -89,7 +105,7 @@ export function CartPane({
                   name={item.name}
                   quantity={item.quantity}
                   max={MAX_QUANTITY}
-                  disabled={busy}
+                  disabled={busy || reviewing}
                   onChange={(next) => void mutate(() => api.setQuantity(token, item.dish_id, next))}
                 />
                 <span className="ml-auto w-20 text-right text-sm font-medium text-ink tabular-nums">
@@ -111,11 +127,12 @@ export function CartPane({
               </div>
             </dl>
           </div>
+          {reviewing && <BouncingDotsLoader compact className="pb-4" />}
           <div className="flex gap-2 border-t border-line p-4">
-            <Button className="flex-1 py-3" disabled={busy} onClick={() => void onPreview()}>
+            <Button className="flex-1 py-3" disabled={busy || reviewing} onClick={() => void review()}>
               {strings.reviewAndPlace}
             </Button>
-            <Button variant="ghost" disabled={busy} onClick={() => void mutate(() => api.clearCart(token))}>
+            <Button variant="ghost" disabled={busy || reviewing} onClick={() => void mutate(() => api.clearCart(token))}>
               {strings.clear}
             </Button>
           </div>
