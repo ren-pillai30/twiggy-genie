@@ -67,7 +67,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 }
 
 export const inputClass =
-  'w-full rounded-xl border border-edge bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-faint focus:border-brand focus:outline-none'
+  'w-full rounded-xl border border-edge bg-canvas px-3.5 py-2.5 text-base text-ink placeholder:text-faint focus:border-brand focus:outline-none sm:text-sm'
 
 export function DietMark({ dietType }: { dietType: string }) {
   const veg = dietType === 'veg'

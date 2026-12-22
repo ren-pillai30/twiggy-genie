@@ -1,10 +1,12 @@
-import { useCallback, useRef } from 'react'
-import { Navigate, Route, Routes, useLocation } from 'react-router'
-import type { CartView, OrderOut, OrderStatus } from '../api/types'
+import { useCallback, useRef, useState } from 'react'
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
+import type { CartView, OrderOut, OrderStatus, PreviewOrderResponse } from '../api/types'
 import { useAuth } from '../auth/context'
 import { AppHeader } from '../components/AppHeader'
 import { CartBar } from '../components/CartBar'
 import { CartPane } from '../components/CartPane'
+import { ConfirmationCard } from '../components/ConfirmationCard'
+import { Dialog } from '../components/Dialog'
 import { GeniePane } from '../components/GeniePane'
 import { GroupPanel } from '../components/GroupPanel'
 import { Toast } from '../components/Toast'
@@ -27,13 +29,21 @@ const STATUS_RANK: Record<OrderStatus, number> = {
   CANCELLED: 5,
 }
 
+function draftFrom(state: unknown): string {
+  return typeof state === 'object' && state !== null && 'draft' in state && typeof state.draft === 'string'
+    ? state.draft
+    : ''
+}
+
 export function Workspace({ token }: { token: string }) {
   const { user, logout } = useAuth()
   const genie = useGenie(token)
   const { state, setCart, dismissPreview, report, announce, setOrder } = genie
   const { strings } = useLanguage()
   const announced = useRef(new Map<string, OrderStatus>())
-  const { pathname } = useLocation()
+  const { pathname, state: routeState } = useLocation()
+  const navigate = useNavigate()
+  const [reviewId, setReviewId] = useState<string | null>(null)
 
   const updateCart = useCallback(
     (cart: CartView) => {
@@ -58,6 +68,21 @@ export function Workspace({ token }: { token: string }) {
     },
     [announce, setOrder, strings.orderStatus],
   )
+  const review = async () => {
+    const preview = await genie.requestPreview()
+    setReviewId(preview?.confirmation_id ?? null)
+  }
+  const confirm = async (preview: PreviewOrderResponse, accepted: boolean, key: string) => {
+    if (await genie.confirmOrder(preview, accepted, key)) {
+      void navigate('/cart')
+    }
+  }
+  const askGenie = (message: string) => {
+    void genie.send(message)
+    void navigate('/genie')
+  }
+  const reviewing =
+    state.preview && (pathname === '/cart' || state.preview.confirmation_id === reviewId) ? state.preview : null
   const cartCount = state.cart?.item_count ?? 0
   const lastEntry = state.entries.at(-1)
   const notice = lastEntry?.role === 'notice' && pathname !== '/genie' ? lastEntry : null
@@ -70,15 +95,26 @@ export function Workspace({ token }: { token: string }) {
           <Route index element={<DiscoverPage token={token} user={user} />} />
           <Route
             path="restaurants/:restaurantId"
-            element={<MenuPage token={token} cart={state.cart} onCart={updateCart} />}
+            element={
+              <MenuPage
+                token={token}
+                user={user}
+                cart={state.cart}
+                genieBusy={state.streaming}
+                onCart={updateCart}
+                onReview={review}
+                onAsk={askGenie}
+              />
+            }
           />
           <Route
             path="genie"
             element={
-              <div className="mx-auto grid max-w-[1360px] gap-6 px-4 py-4 sm:px-6 sm:py-5 lg:grid-cols-[1.6fr_1fr]">
+              <div className="mx-auto grid max-w-[1360px] grid-cols-1 gap-6 px-4 py-4 sm:px-6 sm:py-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
                 <GeniePane
                   entries={state.entries}
                   streaming={state.streaming}
+                  initialDraft={draftFrom(routeState)}
                   onSend={(message) => void genie.send(message)}
                   onStop={genie.stop}
                 />
@@ -95,16 +131,13 @@ export function Workspace({ token }: { token: string }) {
           <Route
             path="cart"
             element={
-              <div className="mx-auto grid max-w-[1360px] items-start gap-6 px-4 py-4 sm:px-6 sm:py-5 lg:grid-cols-[1.4fr_1fr]">
+              <div className="mx-auto grid max-w-[1360px] items-start grid-cols-1 gap-6 px-4 py-4 sm:px-6 sm:py-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
                 <CartPane
                   token={token}
                   cart={state.cart}
-                  preview={state.preview}
                   busy={state.streaming}
-                  onCart={setCart}
-                  onPreview={genie.requestPreview}
-                  onDismissPreview={dismissPreview}
-                  onConfirm={genie.confirmOrder}
+                  onCart={updateCart}
+                  onPreview={review}
                   onError={report}
                 />
                 <OrderCard token={token} order={state.order} onStatus={onOrderStatus} />
@@ -128,6 +161,16 @@ export function Workspace({ token }: { token: string }) {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
+      {reviewing && (
+        <Dialog title={strings.reviewTitle} onClose={dismissPreview}>
+          <ConfirmationCard
+            key={reviewing.confirmation_id}
+            preview={reviewing}
+            onDismiss={dismissPreview}
+            onConfirm={(accepted, key) => confirm(reviewing, accepted, key)}
+          />
+        </Dialog>
+      )}
       <Toast notice={notice} />
       {state.cart && cartCount > 0 && !BAR_HIDDEN_ON.has(pathname) && <CartBar cart={state.cart} />}
     </div>

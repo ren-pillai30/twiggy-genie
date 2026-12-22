@@ -20,9 +20,9 @@ export interface GenieControls {
   stop: () => void
   refreshCart: () => Promise<void>
   setCart: (cart: CartView) => void
-  requestPreview: () => Promise<void>
+  requestPreview: () => Promise<PreviewOrderResponse | null>
   dismissPreview: () => void
-  confirmOrder: (preview: PreviewOrderResponse, highValueAccepted: boolean, key: string) => Promise<void>
+  confirmOrder: (preview: PreviewOrderResponse, highValueAccepted: boolean, key: string) => Promise<boolean>
   setOrder: (order: OrderOut) => void
   report: (error: unknown) => void
   announce: (text: string) => void
@@ -98,9 +98,12 @@ export function useGenie(token: string): GenieControls {
 
   const requestPreview = useCallback(async () => {
     try {
-      dispatch({ type: 'preview_loaded', preview: await api.preview(token) })
+      const preview = await api.preview(token)
+      dispatch({ type: 'preview_loaded', preview })
+      return preview
     } catch (error) {
       report(error)
+      return null
     }
   }, [token, report])
 
@@ -116,11 +119,13 @@ export function useGenie(token: string): GenieControls {
           text: `Order placed with ${order.restaurant_name}. ETA ${order.eta_minutes} min.`,
           tone: 'normal',
         })
+        return true
       } catch (error) {
         if (error instanceof ApiError && STALE_PREVIEW_CODES.has(error.code)) {
           dispatch({ type: 'preview_cleared' })
         }
         report(error)
+        return false
       } finally {
         await refreshCart()
       }

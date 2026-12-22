@@ -21,7 +21,7 @@ export function Toast({ notice }: { notice: ChatEntry | null }) {
 
   const error = notice.tone === 'error'
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-20 z-40 flex justify-center px-4 sm:top-24">
+    <div className="pointer-events-none fixed inset-x-0 top-[calc(var(--header-h)+0.75rem)] z-[60] flex justify-center px-4">
       <div
         role={error ? 'alert' : 'status'}
         className={`pointer-events-auto flex max-w-[560px] items-center gap-4 rounded-xl px-4 py-3 text-sm font-semibold text-white shadow-[var(--shadow-card)] ${

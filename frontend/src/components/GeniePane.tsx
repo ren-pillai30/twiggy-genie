@@ -10,6 +10,7 @@ const MAX_CHARS = 1000
 interface GeniePaneProps {
   entries: ChatEntry[]
   streaming: boolean
+  initialDraft: string
   onSend: (message: string) => void
   onStop: () => void
 }
@@ -43,9 +44,9 @@ function Bubble({ entry }: { entry: ChatEntry }) {
   )
 }
 
-export function GeniePane({ entries, streaming, onSend, onStop }: GeniePaneProps) {
+export function GeniePane({ entries, streaming, initialDraft, onSend, onStop }: GeniePaneProps) {
   const { strings, speechLocale } = useLanguage()
-  const [draft, setDraft] = useState('')
+  const [draft, setDraft] = useState(initialDraft.slice(0, MAX_CHARS))
   const scroller = useRef<HTMLDivElement>(null)
 
   const appendTranscript = useCallback(
@@ -76,7 +77,7 @@ export function GeniePane({ entries, streaming, onSend, onStop }: GeniePaneProps
 
   return (
     <section
-      className="flex min-h-[520px] flex-col rounded-2xl border border-line bg-canvas shadow-[var(--shadow-card)] lg:h-[calc(100vh-8rem)]"
+      className="flex h-[calc(100dvh-var(--header-h)-2rem)] min-h-[420px] flex-col rounded-2xl border border-line bg-canvas shadow-[var(--shadow-card)] sm:h-[calc(100dvh-var(--header-h)-2.5rem)]"
       aria-label={strings.genie}
     >
       <header className="flex items-center gap-3 border-b border-line px-5 py-4">
@@ -114,7 +115,7 @@ export function GeniePane({ entries, streaming, onSend, onStop }: GeniePaneProps
             maxLength={MAX_CHARS}
             placeholder={speech.listening ? strings.listening : strings.askPlaceholder}
             aria-label={strings.askPlaceholder}
-            className="min-h-[3rem] flex-1 resize-none bg-transparent py-1 text-[15px] text-ink placeholder:text-faint focus:outline-none"
+            className="min-h-[3rem] flex-1 resize-none bg-transparent py-1 text-base text-ink placeholder:text-faint focus:outline-none sm:text-[15px]"
           />
           <div className="flex items-center gap-1.5 pb-1">
             {speech.supported && (

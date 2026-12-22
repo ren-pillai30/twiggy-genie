@@ -47,25 +47,25 @@ export function AuthPage() {
 
   return (
     <div className="min-h-full bg-canvas">
-      <header className="sticky top-0 z-30 bg-canvas shadow-[var(--shadow-bar)]">
-        <div className="mx-auto flex h-16 max-w-[1360px] items-center justify-between px-4 sm:h-[72px] sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-line bg-canvas">
+        <div className="mx-auto flex h-[var(--header-h)] max-w-[1360px] items-center justify-between px-4 sm:px-6">
           <Wordmark />
           <Button variant="ghost" onClick={toggle}>
             {language === 'en' ? 'Hinglish' : 'English'}
           </Button>
         </div>
       </header>
-      <main className="mx-auto grid max-w-[1360px] items-start gap-10 px-4 py-8 sm:px-6 lg:grid-cols-[1fr_440px] lg:py-12">
+      <main className="mx-auto grid max-w-[1360px] items-start gap-6 px-4 py-6 sm:px-6 sm:py-8 lg:grid-cols-[1fr_440px] lg:gap-10 lg:py-12">
         <section className="lg:pt-10">
-          <h1 className="max-w-xl text-4xl font-extrabold leading-[1.1] tracking-tight text-ink-strong sm:text-5xl">
+          <h1 className="max-w-xl text-3xl font-extrabold leading-[1.1] tracking-tight text-ink-strong sm:text-5xl">
             {strings.authHeading}
           </h1>
           <p className="mt-4 max-w-lg text-lg text-muted">{strings.tagline}</p>
-          <p className="mt-8 max-w-md border-l-4 border-brand pl-4 text-sm font-medium leading-relaxed text-muted">
+          <p className="mt-5 max-w-md sm:mt-8 border-l-4 border-brand pl-4 text-sm font-medium leading-relaxed text-muted">
             {strings.authSubheading}
           </p>
         </section>
-        <section className="rounded-2xl border border-line bg-canvas p-6 shadow-[var(--shadow-card)] sm:p-8">
+        <section className="rounded-2xl border border-line bg-canvas p-4 shadow-[var(--shadow-card)] sm:p-8">
           <form onSubmit={(event) => void submit(event)} className="space-y-6">
             <div className="flex gap-6 border-b border-line" role="tablist">
               {(['guest', 'login', 'signup'] as const).map((item) => (

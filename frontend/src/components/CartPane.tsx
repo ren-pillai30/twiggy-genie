@@ -1,9 +1,8 @@
 import { Link } from 'react-router'
 import { api } from '../api/endpoints'
-import type { CartView, PreviewOrderResponse } from '../api/types'
+import type { CartView } from '../api/types'
 import { rupees } from '../format'
 import { useLanguage } from '../i18n/context'
-import { ConfirmationCard } from './ConfirmationCard'
 import { QuantityStepper } from './QuantityStepper'
 import { ICONS } from './icons'
 import { Button, DietMark, Icon } from './ui'
@@ -13,24 +12,18 @@ const MAX_QUANTITY = 20
 interface CartPaneProps {
   token: string
   cart: CartView | null
-  preview: PreviewOrderResponse | null
   busy: boolean
   onCart: (cart: CartView) => void
   onPreview: () => Promise<void>
-  onDismissPreview: () => void
-  onConfirm: (preview: PreviewOrderResponse, accepted: boolean, key: string) => Promise<void>
   onError: (error: unknown) => void
 }
 
 export function CartPane({
   token,
   cart,
-  preview,
   busy,
   onCart,
   onPreview,
-  onDismissPreview,
-  onConfirm,
   onError,
 }: CartPaneProps) {
   const { strings } = useLanguage()
@@ -38,7 +31,6 @@ export function CartPane({
 
   const mutate = async (action: () => Promise<CartView>) => {
     try {
-      onDismissPreview()
       onCart(await action())
     } catch (error) {
       onError(error)
@@ -62,7 +54,7 @@ export function CartPane({
         </div>
       ) : (
         <>
-          <header className="flex items-center gap-3 border-b border-line px-5 py-4">
+          <header className="flex items-center gap-3 border-b border-line px-4 py-4 sm:px-5">
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-strip text-sm font-extrabold text-muted">
               {(cart?.restaurant_name ?? '').slice(0, 2).toUpperCase()}
             </span>
@@ -80,17 +72,18 @@ export function CartPane({
               <span className="mt-1 block h-0.5 w-8 bg-ink-strong" />
             </div>
           </header>
-          <ul className="px-5 py-2">
+          <ul className="px-4 py-2 sm:px-5">
             {items.map((item) => (
-              <li key={item.dish_id} className="flex items-center gap-3 py-3">
+              <li key={item.dish_id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 sm:flex-nowrap">
                 <DietMark dietType={item.diet_type} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-ink">{item.name}</p>
-                  <p className="text-xs text-faint tabular-nums">
+                <div className="min-w-[calc(100%-2rem)] flex-1 sm:min-w-0">
+                  <p className="break-words text-sm font-medium text-ink">{item.name}</p>
+                  <p className="text-xs text-muted tabular-nums">
                     {rupees(item.unit_price)}
                     {item.is_jain ? ' · Jain' : ''}
                   </p>
                 </div>
+                <span className="w-4 sm:hidden" aria-hidden="true" />
                 <QuantityStepper
                   compact
                   name={item.name}
@@ -99,13 +92,13 @@ export function CartPane({
                   disabled={busy}
                   onChange={(next) => void mutate(() => api.setQuantity(token, item.dish_id, next))}
                 />
-                <span className="w-16 text-right text-sm font-medium text-ink tabular-nums">
+                <span className="ml-auto w-20 text-right text-sm font-medium text-ink tabular-nums">
                   {rupees(item.line_total)}
                 </span>
               </li>
             ))}
           </ul>
-          <div className="border-t-[10px] border-strip px-5 py-4">
+          <div className="border-t-[10px] border-strip px-4 py-4 sm:px-5">
             <p className="text-sm font-bold text-ink-strong">{strings.billDetails}</p>
             <dl className="mt-3 space-y-2 text-sm">
               <div className="flex justify-between text-muted">
@@ -118,27 +111,15 @@ export function CartPane({
               </div>
             </dl>
           </div>
-          {!preview && (
-            <div className="flex gap-2 border-t border-line p-4">
-              <Button className="flex-1 py-3 uppercase tracking-wide" disabled={busy} onClick={() => void onPreview()}>
-                {strings.review}
-              </Button>
-              <Button variant="ghost" disabled={busy} onClick={() => void mutate(() => api.clearCart(token))}>
-                {strings.clear}
-              </Button>
-            </div>
-          )}
+          <div className="flex gap-2 border-t border-line p-4">
+            <Button className="flex-1 py-3" disabled={busy} onClick={() => void onPreview()}>
+              {strings.reviewAndPlace}
+            </Button>
+            <Button variant="ghost" disabled={busy} onClick={() => void mutate(() => api.clearCart(token))}>
+              {strings.clear}
+            </Button>
+          </div>
         </>
-      )}
-      {preview && (
-        <div className="border-t border-line p-4">
-          <ConfirmationCard
-            key={preview.confirmation_id}
-            preview={preview}
-            onDismiss={onDismissPreview}
-            onConfirm={(accepted, key) => onConfirm(preview, accepted, key)}
-          />
-        </div>
       )}
     </section>
   )

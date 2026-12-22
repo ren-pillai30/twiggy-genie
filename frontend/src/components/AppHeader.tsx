@@ -1,6 +1,9 @@
+import { useEffect, useState } from 'react'
 import { Link, NavLink } from 'react-router'
 import type { UserOut } from '../api/types'
 import { useLanguage } from '../i18n/context'
+import { profileSummary } from '../profile'
+import { CitySwitcher } from './CitySwitcher'
 import { ICONS } from './icons'
 import { Icon } from './ui'
 import { Wordmark } from './Wordmark'
@@ -11,91 +14,140 @@ interface AppHeaderProps {
   onLogout: () => void
 }
 
-function navClass({ isActive }: { isActive: boolean }): string {
-  return `flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2 py-2 text-[15px] font-semibold transition-[color,transform] duration-150 ease-[var(--ease-snap)] active:scale-95 xl:px-2.5 ${
-    isActive ? 'text-brand' : 'text-ink hover:text-brand'
-  }`
+interface NavItem {
+  to: string
+  label: string
+  icon: string
 }
 
-const DIET_LABELS: Record<UserOut['diet'], string> = {
-  veg: 'Veg',
-  jain: 'Jain',
-  eggetarian: 'Eggetarian',
-  nonveg: 'Non-veg',
-}
+const BAR_ITEM =
+  'flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-[15px] font-semibold transition-[color,transform] duration-150 ease-[var(--ease-snap)] active:scale-95 xl:px-2.5'
+const DRAWER_ITEM = 'flex h-12 w-full items-center gap-3 rounded-lg px-3 text-[15px] font-semibold hover:bg-strip'
 
-function profileTitle(user: UserOut): string {
-  const allergens = user.allergens.length > 0 ? ` · no ${user.allergens.join(', ')}` : ''
-  return `${DIET_LABELS[user.diet]}${allergens}`
+function tone(isActive: boolean): string {
+  return isActive ? 'text-brand' : 'text-ink hover:text-brand'
 }
 
 export function AppHeader({ user, cartCount, onLogout }: AppHeaderProps) {
   const { strings, language, toggle } = useLanguage()
+  const [open, setOpen] = useState(false)
+  const close = () => setOpen(false)
+  const nextLanguage = language === 'en' ? 'Hinglish' : 'English'
+  const items: NavItem[] = [
+    { to: '/', label: strings.explore, icon: ICONS.search },
+    { to: '/genie', label: strings.askGenie, icon: ICONS.genie },
+    { to: '/group', label: strings.group, icon: ICONS.group },
+    { to: '/profile', label: user && !user.is_eval && user.name ? user.name : strings.profile, icon: ICONS.user },
+  ]
+
+  useEffect(() => {
+    if (!open) {
+      return
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open])
 
   return (
-    <header className="sticky top-0 z-30 bg-canvas shadow-[var(--shadow-bar)]">
-      <div className="mx-auto flex h-16 max-w-[1360px] items-center justify-between gap-3 px-4 sm:h-[72px] sm:px-6">
-        <div className="flex min-w-0 items-center gap-4 sm:gap-6">
-          <Link to="/" aria-label="twiggy-genie home" className="shrink-0">
+    <header className="sticky top-0 z-[45] border-b border-line bg-canvas">
+      <div className="mx-auto flex h-[var(--header-h)] max-w-[1360px] items-center justify-between gap-1 px-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-1 sm:gap-4">
+          <Link to="/" aria-label="twiggy-genie home" className="shrink-0" onClick={close}>
             <Wordmark />
           </Link>
-          {user && (
-            <div className="hidden shrink-0 items-center gap-2 text-sm md:flex" title={profileTitle(user)}>
-              <span className="whitespace-nowrap font-bold text-ink-strong underline decoration-2 underline-offset-[6px]">
-                {user.city ?? strings.anywhere}
-              </span>
-              <span className="whitespace-nowrap rounded-full bg-strip px-2 py-0.5 text-xs font-semibold text-muted">
-                {DIET_LABELS[user.diet]}
-                {user.allergens.length > 0 ? ` · ${user.allergens.length} allerg${user.allergens.length === 1 ? 'y' : 'ies'}` : ''}
-              </span>
-            </div>
-          )}
+          {user && <CitySwitcher user={user} />}
         </div>
-        <nav aria-label="Primary" className="flex shrink-0 items-center gap-0.5 xl:gap-1">
-          <NavLink to="/" end className={navClass}>
-            <Icon path={ICONS.search} />
-            <span className="hidden xl:inline">{strings.explore}</span>
-          </NavLink>
-          <NavLink to="/genie" className={navClass}>
-            <Icon path={ICONS.genie} />
-            <span className="hidden xl:inline">{strings.askGenie}</span>
-          </NavLink>
-          <NavLink to="/group" className={navClass}>
-            <Icon path={ICONS.group} />
-            <span className="hidden xl:inline">{strings.group}</span>
-          </NavLink>
-          <button type="button" onClick={toggle} className={navClass({ isActive: false })}>
-            <Icon path={ICONS.globe} />
-            <span className="hidden xl:inline">{language === 'en' ? 'Hinglish' : 'English'}</span>
-          </button>
-          <NavLink to="/profile" className={navClass} aria-label={strings.profile}>
-            <Icon path={ICONS.user} />
-            <span className="hidden max-w-[120px] truncate xl:inline">
-              {user && !user.is_eval && user.name ? user.name : strings.profile}
-            </span>
-          </NavLink>
-          <button
-            type="button"
-            onClick={onLogout}
-            className={navClass({ isActive: false })}
-            title={strings.signOut}
-            aria-label={strings.signOut}
+        <div className="flex shrink-0 items-center">
+          <nav aria-label="Primary" className="hidden items-center lg:flex">
+            {items.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.to === '/'}
+                aria-label={item.label}
+                title={item.label}
+                className={({ isActive }) => `${BAR_ITEM} ${tone(isActive)}`}
+              >
+                <Icon path={item.icon} />
+                <span className="hidden max-w-[120px] truncate xl:inline">{item.label}</span>
+              </NavLink>
+            ))}
+            <button type="button" onClick={toggle} aria-label={nextLanguage} title={nextLanguage} className={`${BAR_ITEM} ${tone(false)}`}>
+              <Icon path={ICONS.globe} />
+              <span className="hidden xl:inline">{nextLanguage}</span>
+            </button>
+            <button type="button" onClick={onLogout} aria-label={strings.signOut} title={strings.signOut} className={`${BAR_ITEM} ${tone(false)}`}>
+              <Icon path={ICONS.logout} />
+              <span className="hidden xl:inline">{strings.signOut}</span>
+            </button>
+          </nav>
+          <NavLink
+            to="/cart"
+            onClick={close}
+            aria-label={`${strings.cart} (${cartCount})`}
+            className={({ isActive }) => `${BAR_ITEM} max-lg:px-2.5 ${tone(isActive)}`}
           >
-            <Icon path={ICONS.logout} />
-            <span className="hidden xl:inline">{strings.signOut}</span>
-          </button>
-          <NavLink to="/cart" className={navClass} aria-label={`${strings.cart} (${cartCount})`}>
-            <span
-              className={`flex h-[22px] min-w-[22px] items-center justify-center rounded-[5px] border-2 px-1 text-xs font-extrabold tabular-nums ${
-                cartCount > 0 ? 'border-veg bg-veg text-white' : 'border-current'
-              }`}
-            >
-              {cartCount}
+            <span className="relative">
+              <Icon path={ICONS.cart} className="h-6 w-6" />
+              {cartCount > 0 && (
+                <span
+                  key={cartCount}
+                  className="animate-pop absolute -right-2 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-veg px-1 text-[11px] font-extrabold text-white tabular-nums"
+                >
+                  {cartCount}
+                </span>
+              )}
             </span>
             <span className="hidden xl:inline">{strings.cart}</span>
           </NavLink>
-        </nav>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls="nav-drawer"
+            aria-label={open ? strings.close : strings.menu}
+            onClick={() => setOpen((current) => !current)}
+            className="-mr-2.5 flex h-11 w-11 items-center justify-center rounded-lg text-ink active:scale-95 lg:hidden"
+          >
+            <Icon path={open ? ICONS.close : ICONS.bars} className="h-6 w-6" />
+          </button>
+        </div>
       </div>
+      {open && (
+        <div id="nav-drawer" className="absolute inset-x-0 top-full h-[calc(100dvh-var(--header-h))] lg:hidden">
+          <div aria-hidden="true" onClick={close} className="animate-fade absolute inset-0 bg-ink/50" />
+          <nav
+            aria-label="Primary"
+            className="animate-drop relative max-h-full overflow-y-auto rounded-b-2xl border-t border-line bg-canvas p-3 sm:px-5"
+          >
+            {user && <p className="px-3 pb-2 pt-1 text-xs font-semibold text-muted">{profileSummary(user)}</p>}
+            {items.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.to === '/'}
+                onClick={close}
+                className={({ isActive }) => `${DRAWER_ITEM} ${tone(isActive)}`}
+              >
+                <Icon path={item.icon} />
+                <span className="truncate">{item.label}</span>
+              </NavLink>
+            ))}
+            <button type="button" onClick={toggle} className={`${DRAWER_ITEM} ${tone(false)}`}>
+              <Icon path={ICONS.globe} />
+              {nextLanguage}
+            </button>
+            <button type="button" onClick={onLogout} className={`${DRAWER_ITEM} border-t border-line ${tone(false)}`}>
+              <Icon path={ICONS.logout} />
+              {strings.signOut}
+            </button>
+          </nav>
+        </div>
+      )}
     </header>
   )
 }

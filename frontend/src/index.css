@@ -19,13 +19,26 @@
   --color-alert-soft: #fdecee;
   --font-sans: 'Plus Jakarta Sans', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Consolas, monospace;
-  --shadow-bar: 0 15px 40px -20px rgba(40, 44, 63, 0.15);
   --shadow-card: 0 2px 8px rgba(40, 44, 63, 0.08);
   --shadow-add: 0 3px 8px rgba(40, 44, 63, 0.12);
   --ease-snap: cubic-bezier(0.2, 0, 0, 1);
 }
 
 @layer base {
+  :root {
+    --header-h: 3.5rem;
+    --menu-bar-h: 108px;
+
+    @variant lg {
+      --header-h: 4.5rem;
+      --menu-bar-h: 112px;
+    }
+  }
+
+  html {
+    scrollbar-gutter: stable;
+  }
+
   html,
   body,
   #root {
@@ -73,6 +86,48 @@
 
 @utility animate-rise {
   animation: rise 200ms var(--ease-snap) both;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sheet {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0.7);
+  }
+}
+
+@utility animate-fade {
+  animation: fade 150ms ease-out both;
+}
+
+@utility animate-sheet {
+  animation: sheet 220ms var(--ease-snap) both;
+}
+
+@utility animate-drop {
+  animation: drop 180ms var(--ease-snap) both;
+}
+
+@utility animate-pop {
+  animation: pop 160ms var(--ease-snap) both;
 }
 
 @utility lift {

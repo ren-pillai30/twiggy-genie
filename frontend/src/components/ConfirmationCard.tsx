@@ -27,7 +27,7 @@ export function ConfirmationCard({ preview, onConfirm, onDismiss }: Confirmation
   }
 
   return (
-    <article className="overflow-hidden rounded-2xl border border-line bg-canvas" aria-labelledby="confirm-title">
+    <article className="overflow-hidden rounded-2xl border border-line bg-canvas text-ink" aria-labelledby="confirm-title">
       <div className="border-b border-line bg-brand-soft px-4 py-3">
         <Label>{preview.restaurant_name}</Label>
         <h3 id="confirm-title" className="mt-0.5 text-lg font-extrabold tracking-tight text-ink-strong">

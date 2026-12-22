@@ -15,6 +15,17 @@ export interface AuthValue {
 
 export type ProfileInput = Preferences & { name: string | null }
 
+export function profileInput(user: UserOut): ProfileInput {
+  return {
+    name: user.name,
+    diet: user.diet,
+    allergens: user.allergens,
+    city: user.city,
+    address: user.address,
+    budget: user.budget,
+  }
+}
+
 export const AuthContext = createContext<AuthValue | null>(null)
 
 export function useAuth(): AuthValue {

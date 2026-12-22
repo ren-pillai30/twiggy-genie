@@ -59,8 +59,8 @@ export function GroupPage() {
 
   return (
     <div className="min-h-full bg-canvas">
-      <header className="sticky top-0 z-30 bg-canvas shadow-[var(--shadow-bar)]">
-        <div className="mx-auto flex h-16 max-w-[1360px] items-center px-4 sm:h-[72px] sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-line bg-canvas">
+        <div className="mx-auto flex h-[var(--header-h)] max-w-[1360px] items-center px-4 sm:px-6">
           <Wordmark />
         </div>
       </header>
@@ -97,7 +97,7 @@ export function GroupPage() {
                     action={
                       <Button
                         variant="add"
-                        className="w-[120px]"
+                        className="h-10 w-full"
                         disabled={!open || !name.trim()}
                         aria-label={`Add ${dish.name}`}
                         onClick={() => void add(dish.id)}

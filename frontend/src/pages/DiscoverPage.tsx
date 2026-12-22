@@ -80,7 +80,7 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
   const [attempt, setAttempt] = useState(0)
   const query = useDebounced(search, SEARCH_DEBOUNCE_MS)
   const request = useMemo(() => toQuery(query, filters), [query, filters])
-  const requestKey = `${JSON.stringify(request)}#${attempt}`
+  const requestKey = `${JSON.stringify(request)}#${user?.city ?? ''}#${attempt}`
   const current = result?.key === requestKey ? result : null
   const restaurants = current?.restaurants ?? null
   const error = current?.error ?? null
@@ -144,7 +144,7 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
     }))
 
   return (
-    <div className="mx-auto max-w-[1360px] px-4 pb-24 pt-4 sm:px-6 sm:pt-6">
+    <div className="mx-auto max-w-[1360px] px-4 pb-24 pt-4 sm:px-6 sm:pt-6 xl:pb-8">
       <label className="relative block">
         <span className="sr-only">{strings.searchPlaceholder}</span>
         <input
@@ -153,14 +153,14 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
           maxLength={100}
           onChange={(event) => setSearch(event.target.value)}
           placeholder={strings.searchPlaceholder}
-          className="h-11 w-full rounded-xl border border-edge bg-canvas pl-4 pr-12 text-[15px] font-medium text-ink placeholder:text-faint focus:border-brand focus:outline-none"
+          className="h-11 w-full rounded-xl border border-edge bg-canvas pl-4 pr-12 text-base font-medium text-ink placeholder:text-faint focus:border-brand focus:outline-none sm:text-[15px]"
         />
         <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-muted">
           <Icon path={ICONS.search} />
         </span>
       </label>
 
-      <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-ink-strong">
+      <h1 className="mt-5 text-xl font-extrabold tracking-tight text-ink-strong sm:text-2xl">
         {strings.restaurantsHeading}
         {city ? ` in ${city}` : ''}
       </h1>
@@ -222,7 +222,7 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
             </Button>
           </div>
         ) : sorted === null ? (
-          <div className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4">
             {Array.from({ length: SKELETONS }, (_, index) => (
               <RestaurantCardSkeleton key={index} />
             ))}
@@ -251,7 +251,7 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
             )}
           </div>
         ) : (
-          <ul className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
+          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4">
             {sorted.map((restaurant, index) => (
               <li
                 key={restaurant.id}

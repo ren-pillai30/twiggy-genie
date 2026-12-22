@@ -1,28 +1,23 @@
 import { useState, type FormEvent } from 'react'
 import { ApiError } from '../api/client'
 import type { UserOut } from '../api/types'
-import { useAuth, type ProfileInput } from '../auth/context'
+import { profileInput, useAuth, type ProfileInput } from '../auth/context'
 import { PreferenceFields } from '../components/PreferenceFields'
 import { Button, Field, Notice, inputClass } from '../components/ui'
 import { useLanguage } from '../i18n/context'
 
-function fromUser(user: UserOut): ProfileInput {
-  return {
-    name: user.name,
-    diet: user.diet,
-    allergens: user.allergens,
-    city: user.city,
-    address: user.address,
-    budget: user.budget,
-  }
-}
-
 export function ProfilePage({ user }: { user: UserOut }) {
   const { updateProfile } = useAuth()
   const { strings } = useLanguage()
-  const [draft, setDraft] = useState<ProfileInput>(() => fromUser(user))
+  const [draft, setDraft] = useState<ProfileInput>(() => profileInput(user))
+  const [savedCity, setSavedCity] = useState(user.city)
   const [status, setStatus] = useState<{ tone: 'normal' | 'error'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+
+  if (savedCity !== user.city) {
+    setSavedCity(user.city)
+    setDraft({ ...draft, city: user.city })
+  }
 
   const save = async (event: FormEvent) => {
     event.preventDefault()
