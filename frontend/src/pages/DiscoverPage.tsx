@@ -17,7 +17,7 @@ const BUDGET_CAP = 300
 const SEARCH_DEBOUNCE_MS = 300
 const SKELETONS = 8
 const RESULT_LIMIT = 50
-const FAST_ETA = 30
+const FAST_ETA = 60
 const STAGGER_MS = 20
 const STAGGER_STEPS = 5
 
