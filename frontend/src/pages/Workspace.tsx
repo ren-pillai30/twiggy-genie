@@ -45,7 +45,11 @@ export function Workspace({ token }: { token: string }) {
   const announced = useRef(new Map<string, OrderStatus>())
   const { pathname, state: routeState } = useLocation()
   const navigate = useNavigate()
-  const [reviewId, setReviewId] = useState<string | null>(null)
+  const [review, setReview] = useState<{ id: string; pathname: string } | null>(null)
+
+  if (review && review.pathname !== pathname) {
+    setReview(null)
+  }
 
   const updateCart = useCallback(
     (cart: CartView) => {
@@ -70,9 +74,9 @@ export function Workspace({ token }: { token: string }) {
     },
     [announce, setOrder, strings.orderStatus],
   )
-  const review = async () => {
+  const requestReview = async () => {
     const preview = await genie.requestPreview()
-    setReviewId(preview?.confirmation_id ?? null)
+    setReview(preview && { id: preview.confirmation_id, pathname })
   }
   const confirm = async (preview: PreviewOrderResponse, accepted: boolean, key: string) => {
     if (await genie.confirmOrder(preview, accepted, key)) {
@@ -83,8 +87,8 @@ export function Workspace({ token }: { token: string }) {
     void genie.send(message)
     void navigate('/genie')
   }
-  const reviewing =
-    state.preview && (pathname === '/cart' || state.preview.confirmation_id === reviewId) ? state.preview : null
+  const reviewedHere = review?.id === state.preview?.confirmation_id && review?.pathname === pathname
+  const reviewing = state.preview && (pathname === '/cart' || reviewedHere) ? state.preview : null
   const cartCount = state.cart?.item_count ?? 0
   const lastEntry = state.entries.at(-1)
   const notice = lastEntry?.role === 'notice' && pathname !== '/genie' ? lastEntry : null
@@ -105,7 +109,7 @@ export function Workspace({ token }: { token: string }) {
                 cartLoading={state.cartLoading}
                 genieBusy={state.streaming}
                 onCart={updateCart}
-                onReview={review}
+                onReview={requestReview}
                 onAsk={askGenie}
               />
             }
@@ -141,7 +145,7 @@ export function Workspace({ token }: { token: string }) {
                   loading={state.cartLoading}
                   busy={state.streaming}
                   onCart={updateCart}
-                  onPreview={review}
+                  onPreview={requestReview}
                   onError={report}
                 />
                 <div className="space-y-6">

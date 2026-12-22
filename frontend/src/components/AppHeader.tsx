@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, NavLink } from 'react-router'
+import { Link, NavLink, useLocation } from 'react-router'
 import type { UserOut } from '../api/types'
 import { useLanguage } from '../i18n/context'
 import { profileSummary } from '../profile'
@@ -31,8 +31,15 @@ function tone(isActive: boolean): string {
 
 export function AppHeader({ user, cartCount, onLogout }: AppHeaderProps) {
   const { strings } = useLanguage()
-  const [open, setOpen] = useState(false)
-  const close = () => setOpen(false)
+  const { key } = useLocation()
+  const [openAt, setOpenAt] = useState<string | null>(null)
+  const open = openAt === key
+  const close = () => setOpenAt(null)
+
+  if (openAt !== null && !open) {
+    setOpenAt(null)
+  }
+
   const items: NavItem[] = [
     { to: '/', label: strings.explore, icon: ICONS.search },
     { to: '/genie', label: strings.askGenie, icon: ICONS.genie },
@@ -47,7 +54,7 @@ export function AppHeader({ user, cartCount, onLogout }: AppHeaderProps) {
     }
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setOpen(false)
+        setOpenAt(null)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -108,7 +115,7 @@ export function AppHeader({ user, cartCount, onLogout }: AppHeaderProps) {
             aria-expanded={open}
             aria-controls="nav-drawer"
             aria-label={open ? strings.close : strings.menu}
-            onClick={() => setOpen((current) => !current)}
+            onClick={() => setOpenAt(open ? null : key)}
             className="-mr-2.5 flex h-11 w-11 items-center justify-center rounded-lg text-ink active:scale-95 lg:hidden"
           >
             <Icon path={open ? ICONS.close : ICONS.bars} className="h-6 w-6" />
