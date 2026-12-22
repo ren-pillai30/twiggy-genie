@@ -14,7 +14,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.enums import ChatRole, Diet, GroupOrderStatus, OrderStatus
+from app.enums import ChatRole, Diet, GroupOrderStatus, OrderStatus, ReplyLanguage
 
 MAX_QUANTITY = 20
 MAX_MONEY = 1_000_000
@@ -379,6 +379,7 @@ class ChatRequest(StrictModel):
         StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_CHAT_MESSAGE_CHARS),
     ]
     session_id: uuid.UUID | None = None
+    language: ReplyLanguage | None = None
 
 
 class ChatHistoryItem(BaseModel):

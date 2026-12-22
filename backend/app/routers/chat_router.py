@@ -67,6 +67,7 @@ async def chat(
                 message=body.message,
                 emit=emit,
                 request_id=request_id,
+                language=body.language,
             )
 
         await _in_slot("chat", user_id, settings.max_concurrent_chats_per_user, emit, turn)

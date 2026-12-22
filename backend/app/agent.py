@@ -9,10 +9,10 @@ from typing import Any, Protocol
 from app.auth import bind_user
 from app.commerce import Clock
 from app.config import Settings
-from app.enums import ChatRole
+from app.enums import ChatRole, ReplyLanguage
 from app.guardrails import is_explicit_confirmation
 from app.llm import LLMClient, LLMError, LLMMessage, TextDelta, ToolCall, Usage
-from app.prompts import SYSTEM_PROMPT, dynamic_context
+from app.prompts import dynamic_context, system_prompt
 from app.schemas import ChatHistoryItem, ToolResult
 from app.tools import AGENT_TOOLS, ServiceFactory, ToolRunner, ToolSpec, failure
 from app.weather import Weather
@@ -34,6 +34,7 @@ class WeatherProvider(Protocol):
 @dataclass
 class TurnState:
     pending_in: str | None
+    language: ReplyLanguage | None = None
     user_confirmed: bool = False
     tool_calls: int = 0
     previewed: str | None = None
@@ -91,7 +92,7 @@ class GenieAgent:
             messages.pop(0)
         return messages, pending
 
-    async def _context(self, pending: str | None) -> str:
+    async def _context(self, pending: str | None, language: ReplyLanguage | None) -> str:
         async with self.factory() as service:
             profile = await service.agent_profile()
             past = await service.top_past_dishes(3)
@@ -108,6 +109,7 @@ class GenieAgent:
             cart=cart,
             pending_confirmation_id=pending,
             high_value_threshold=self.settings.high_value_threshold,
+            language=language,
         )
 
     async def _complete(
@@ -125,7 +127,10 @@ class GenieAgent:
             streamed = False
             try:
                 async for item in self.llm.stream(
-                    system=SYSTEM_PROMPT, context=context, messages=messages, tools=tools
+                    system=system_prompt(state.language),
+                    context=context,
+                    messages=messages,
+                    tools=tools,
                 ):
                     if isinstance(item, TextDelta):
                         streamed = True
@@ -251,6 +256,7 @@ class GenieAgent:
         message: str,
         emit: Emit,
         request_id: str | None = None,
+        language: ReplyLanguage | None = None,
     ) -> None:
         bind_user(user_id)
         text = message.strip()
@@ -266,10 +272,14 @@ class GenieAgent:
             await emit("done", {"session_id": str(session_id), "tool_calls": 0})
             return
         history, pending = await self._history(session_id)
-        state = TurnState(pending_in=pending, user_confirmed=is_explicit_confirmation(text))
+        state = TurnState(
+            pending_in=pending,
+            language=language,
+            user_confirmed=is_explicit_confirmation(text),
+        )
         try:
             async with asyncio.timeout(self.settings.agent_turn_timeout_seconds):
-                context = await self._context(pending)
+                context = await self._context(pending, language)
                 messages = [*history, LLMMessage(role="user", text=text)]
                 await self._loop(
                     state, messages, context, user_id=user_id, request_id=request_id, emit=emit

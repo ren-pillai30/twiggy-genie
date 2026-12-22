@@ -8,6 +8,11 @@ class Diet(StrEnum):
     NONVEG = "nonveg"
 
 
+class ReplyLanguage(StrEnum):
+    ENGLISH = "english"
+    HINGLISH = "hinglish"
+
+
 class DishDiet(StrEnum):
     VEG = "veg"
     EGGETARIAN = "eggetarian"

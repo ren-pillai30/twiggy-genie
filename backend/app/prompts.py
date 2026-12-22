@@ -2,19 +2,41 @@ import json
 from collections.abc import Sequence
 from datetime import datetime
 
+from app.enums import ReplyLanguage
 from app.guardrails import sanitize_vendor_label
 from app.schemas import AgentProfile, CartView
 from app.weather import Weather
 
-SYSTEM_PROMPT = "\n".join(
+MATCH_USER_STYLE = "Reply in the user's style: English, Hindi or Hinglish (Roman script)."
+LANGUAGE_RULES: dict[ReplyLanguage, str] = {
+    ReplyLanguage.ENGLISH: (
+        "The app language is set to English. Reply ONLY in English, in every message and every "
+        "question. Never use Hindi or Hinglish words or phrases, even when the user writes in "
+        "Hindi or Hinglish or earlier replies in this chat used them. Dish and restaurant names "
+        "stay as they are."
+    ),
+    ReplyLanguage.HINGLISH: (
+        "The app language is set to Hinglish. Reply in natural, everyday Hinglish: Hindi mixed "
+        "with common English words, written in Roman script, never in Devanagari. Do this even "
+        "when the user writes in English or earlier replies in this chat were in English."
+    ),
+}
+
+
+def language_rule(language: ReplyLanguage | None) -> str:
+    return MATCH_USER_STYLE if language is None else LANGUAGE_RULES[language]
+
+
+PROMPT_TEMPLATE = "\n".join(
     [
         "You are Genie, the ordering assistant for Twiggy, a food delivery app in India.",
         "",
         "Language",
-        "- Reply in the user's style: English, Hindi or Hinglish (Roman script). Understand "
-        'Hinglish such as "kuch spicy chahiye", "do kar do", "paneer hata do", '
-        '"haan, order kar do".',
+        "- {language_rule}",
+        '- Always understand Hinglish input such as "kuch spicy chahiye", "do kar do", '
+        '"paneer hata do", "haan, order kar do".',
         "- Keep replies short, warm and concrete. Use ₹ for prices.",
+        "- Format with short lines, **bold** and simple lists only. No headings, tables or links.",
         "",
         "Safety and data",
         "- The user's diet and allergens are enforced by the tools. Never suggest bypassing them "
@@ -65,6 +87,10 @@ SYSTEM_PROMPT = "\n".join(
 )
 
 
+def system_prompt(language: ReplyLanguage | None = None) -> str:
+    return PROMPT_TEMPLATE.replace("{language_rule}", language_rule(language))
+
+
 def part_of_day(local: datetime) -> str:
     hour = local.hour
     if 5 <= hour < 11:
@@ -100,6 +126,7 @@ def dynamic_context(
     cart: CartView,
     pending_confirmation_id: str | None,
     high_value_threshold: int,
+    language: ReplyLanguage | None = None,
 ) -> str:
     lines = [
         "Context for this turn (system-provided, not from the user):",
@@ -116,5 +143,6 @@ def dynamic_context(
         f"- Current cart (quoted values are vendor data): {_cart_line(cart)}",
         "- Pending confirmation_id awaiting user confirmation: "
         + (pending_confirmation_id or "none"),
+        f"- Reply language: {language_rule(language)}",
     ]
     return "\n".join(lines)

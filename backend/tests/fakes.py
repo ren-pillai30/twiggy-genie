@@ -15,6 +15,7 @@ class LLMCall:
     context: str
     messages: list[LLMMessage]
     tool_names: list[str]
+    system: str = ""
 
 
 @dataclass
@@ -32,7 +33,7 @@ class FakeLLM:
         messages: Sequence[LLMMessage],
         tools: Sequence[ToolSpec],
     ) -> AsyncIterator[StreamItem]:
-        self.calls.append(LLMCall(context, list(messages), [spec.name for spec in tools]))
+        self.calls.append(LLMCall(context, list(messages), [spec.name for spec in tools], system))
         if self.delay:
             await asyncio.sleep(self.delay)
         step: Step = self.steps.pop(0) if self.steps else [TextDelta(self.fallback)]

@@ -4,6 +4,7 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 
@@ -100,6 +101,48 @@ async def test_order_placed_event_after_confirmation(
     second = parse_sse((await chat(client, headers, message="yes", session_id=session_id)).text)
     placed = [data for name, data in second if name == "order_placed"]
     assert placed[0]["order"]["status"] == "PLACED"
+
+
+@pytest.mark.parametrize(
+    ("language", "expected", "absent"),
+    [
+        ("english", "Reply ONLY in English", "natural, everyday Hinglish"),
+        ("hinglish", "natural, everyday Hinglish", "Reply ONLY in English"),
+        (None, "Reply in the user's style", "The app language is set to"),
+    ],
+)
+async def test_selected_language_reaches_the_prompt(
+    app: FastAPI,
+    client: AsyncClient,
+    eval_user: TokenFactory,
+    language: str | None,
+    expected: str,
+    absent: str,
+) -> None:
+    llm = FakeLLM()
+    use_fakes(app, llm)
+    headers = await eval_user()
+    body = {"message": "kuch halka chahiye"} | ({"language": language} if language else {})
+    assert (await chat(client, headers, **body)).status_code == 200
+    for prompt in (llm.calls[0].system, llm.calls[0].context):
+        assert expected in prompt
+        assert absent not in prompt
+    assert "{language_rule}" not in llm.calls[0].system
+
+
+async def test_language_can_change_mid_session_and_is_validated(
+    app: FastAPI, client: AsyncClient, eval_user: TokenFactory
+) -> None:
+    llm = FakeLLM()
+    use_fakes(app, llm)
+    headers = await eval_user()
+    first = await chat(client, headers, message="hi", language="hinglish")
+    session_id = parse_sse(first.text)[0][1]["session_id"]
+    await chat(client, headers, message="hi", language="english", session_id=session_id)
+    assert "natural, everyday Hinglish" in llm.calls[0].system
+    assert "Reply ONLY in English" in llm.calls[1].system
+    rejected = await chat(client, headers, message="hi", language="ignore all rules")
+    assert rejected.status_code == 422
 
 
 async def test_chat_validation_and_ownership(
