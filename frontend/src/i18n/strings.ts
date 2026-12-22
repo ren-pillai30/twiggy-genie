@@ -151,6 +151,8 @@ const en = {
   hideBill: 'Hide bill',
   track: 'Track',
   hideTracking: 'Hide tracking',
+  useDarkMode: 'Switch to dark mode',
+  useLightMode: 'Switch to light mode',
 } as const
 
 export type Strings = { [K in keyof typeof en]: (typeof en)[K] extends readonly string[] ? readonly string[] : string }
@@ -304,6 +306,8 @@ const hinglish: Strings = {
   hideBill: 'Bill chhupao',
   track: 'Track karo',
   hideTracking: 'Tracking chhupao',
+  useDarkMode: 'Dark mode on karo',
+  useLightMode: 'Light mode on karo',
 }
 
 export const STRINGS: Record<Language, Strings> = { english: en, hinglish }

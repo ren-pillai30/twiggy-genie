@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router'
 import App from './App'
 import { AuthProvider } from './auth/AuthProvider'
 import { LanguageProvider } from './i18n/LanguageProvider'
+import { ThemeProvider } from './theme/ThemeProvider'
 import './index.css'
 
 const root = document.getElementById('root')
@@ -12,11 +13,13 @@ if (root) {
   createRoot(root).render(
     <StrictMode>
       <BrowserRouter>
-        <LanguageProvider>
-          <AuthProvider>
-            <App />
-          </AuthProvider>
-        </LanguageProvider>
+        <ThemeProvider>
+          <LanguageProvider>
+            <AuthProvider>
+              <App />
+            </AuthProvider>
+          </LanguageProvider>
+        </ThemeProvider>
       </BrowserRouter>
     </StrictMode>,
   )

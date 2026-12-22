@@ -5,6 +5,7 @@ import { api } from '../api/endpoints'
 import type { PublicGroupMenu, PublicGroupOrder } from '../api/types'
 import { BouncingDotsLoader } from '../components/BouncingDotsLoader'
 import { DishRow } from '../components/DishRow'
+import { ThemeToggle } from '../components/ThemeToggle'
 import { Button, Field, Label, Notice, inputClass } from '../components/ui'
 import { Wordmark } from '../components/Wordmark'
 import { rupees } from '../format'
@@ -61,8 +62,9 @@ export function GroupPage() {
   return (
     <div className="min-h-full bg-canvas">
       <header className="sticky top-0 z-30 border-b border-line bg-canvas">
-        <div className="mx-auto flex h-[var(--header-h)] max-w-[1360px] items-center px-4 sm:px-6">
+        <div className="mx-auto flex h-[var(--header-h)] max-w-[1360px] items-center justify-between px-4 sm:px-6">
           <Wordmark />
+          <ThemeToggle className="-mr-2.5 h-11 w-11 justify-center" />
         </div>
       </header>
       <main className="mx-auto max-w-[1360px] px-4 py-8 sm:px-6">

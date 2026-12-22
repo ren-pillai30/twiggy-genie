@@ -59,7 +59,7 @@ export function Dialog({ title, children, onClose, actions }: DialogProps) {
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
-      <div aria-hidden="true" onClick={onClose} className="animate-fade absolute inset-0 bg-ink/50" />
+      <div aria-hidden="true" onClick={onClose} className="animate-fade absolute inset-0 bg-scrim/60" />
       <div
         ref={panel}
         role="dialog"

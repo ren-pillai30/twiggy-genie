@@ -61,7 +61,7 @@
   width: 20px;
   height: 4px;
   border-radius: 50%;
-  background-color: rgba(0, 0, 0, 0.9);
+  background-color: var(--color-ground);
   position: absolute;
   top: 62px;
   transform-origin: 50%;

@@ -47,7 +47,7 @@ export function RestaurantCard({ restaurant }: { restaurant: RestaurantSummary }
         >
           {initials(restaurant.name)}
         </span>
-        <span className="absolute left-4 top-4 rounded-md bg-white/90 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-ink-strong">
+        <span className="absolute left-4 top-4 rounded-md bg-white/90 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#1b1e24]">
           {restaurant.cuisines[0] ?? restaurant.city}
         </span>
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#1b1e24]/90 via-[#1b1e24]/40 to-transparent px-4 pb-2.5 pt-12">

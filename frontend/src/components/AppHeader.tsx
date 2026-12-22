@@ -6,6 +6,7 @@ import { profileSummary } from '../profile'
 import { CitySwitcher } from './CitySwitcher'
 import { ICONS } from './icons'
 import { LanguageToggle } from './LanguageToggle'
+import { ThemeToggle } from './ThemeToggle'
 import { Icon } from './ui'
 import { Wordmark } from './Wordmark'
 
@@ -86,6 +87,7 @@ export function AppHeader({ user, cartCount, onLogout }: AppHeaderProps) {
               </NavLink>
             ))}
             <LanguageToggle compact className="mx-2" />
+            <ThemeToggle className="h-11 w-11 justify-center rounded-lg active:scale-95" />
             <button type="button" onClick={onLogout} aria-label={strings.signOut} title={strings.signOut} className={`${BAR_ITEM} ${tone(false)}`}>
               <Icon path={ICONS.logout} />
               <span className="hidden 2xl:inline">{strings.signOut}</span>
@@ -124,7 +126,7 @@ export function AppHeader({ user, cartCount, onLogout }: AppHeaderProps) {
       </div>
       {open && (
         <div id="nav-drawer" className="absolute inset-x-0 top-full h-[calc(100dvh-var(--header-h))] lg:hidden">
-          <div aria-hidden="true" onClick={close} className="animate-fade absolute inset-0 bg-ink/50" />
+          <div aria-hidden="true" onClick={close} className="animate-fade absolute inset-0 bg-scrim/60" />
           <nav
             aria-label="Primary"
             className="animate-drop relative max-h-full overflow-y-auto rounded-b-2xl border-t border-line bg-canvas p-3 sm:px-5"
@@ -146,6 +148,7 @@ export function AppHeader({ user, cartCount, onLogout }: AppHeaderProps) {
               <Icon path={ICONS.globe} />
               <LanguageToggle />
             </div>
+            <ThemeToggle showLabel className={DRAWER_ITEM} />
             <button type="button" onClick={onLogout} className={`${DRAWER_ITEM} border-t border-line ${tone(false)}`}>
               <Icon path={ICONS.logout} />
               {strings.signOut}

@@ -6,6 +6,7 @@ import { useLanguage } from '../i18n/context'
 import { BouncingDotsLoader } from '../components/BouncingDotsLoader'
 import { LanguageToggle } from '../components/LanguageToggle'
 import { PreferenceFields } from '../components/PreferenceFields'
+import { ThemeToggle } from '../components/ThemeToggle'
 import { Button, Field, Notice, inputClass } from '../components/ui'
 import { Wordmark } from '../components/Wordmark'
 
@@ -52,7 +53,10 @@ export function AuthPage() {
       <header className="sticky top-0 z-30 border-b border-line bg-canvas">
         <div className="mx-auto flex h-[var(--header-h)] max-w-[1360px] items-center justify-between px-4 sm:px-6">
           <Wordmark />
-          <LanguageToggle />
+          <div className="flex items-center gap-1">
+            <LanguageToggle compact />
+            <ThemeToggle className="-mr-2.5 h-11 w-11 justify-center" />
+          </div>
         </div>
       </header>
       <main className="mx-auto grid max-w-[1360px] items-start gap-6 px-4 py-6 sm:px-6 sm:py-8 lg:grid-cols-[1fr_440px] lg:gap-10 lg:py-12">

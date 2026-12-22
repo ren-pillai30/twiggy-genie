@@ -37,7 +37,7 @@ function Bubble({ entry }: { entry: ChatEntry }) {
       <div
         className={`max-w-[85%] break-words px-4 py-2.5 text-[15px] leading-relaxed ${
           mine
-            ? 'whitespace-pre-wrap rounded-2xl rounded-br-md bg-ink-strong text-white'
+            ? 'whitespace-pre-wrap rounded-2xl rounded-br-md bg-inverse text-white'
             : 'rounded-2xl rounded-bl-md bg-strip text-ink'
         }`}
       >

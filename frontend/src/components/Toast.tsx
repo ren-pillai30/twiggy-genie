@@ -25,7 +25,7 @@ export function Toast({ notice }: { notice: ChatEntry | null }) {
       <div
         role={error ? 'alert' : 'status'}
         className={`pointer-events-auto flex max-w-[560px] items-center gap-4 rounded-xl px-4 py-3 text-sm font-semibold text-white shadow-[var(--shadow-card)] ${
-          error ? 'bg-alert' : 'bg-ink-strong'
+          error ? 'bg-alert' : 'bg-inverse'
         }`}
       >
         <span>{notice.text}</span>

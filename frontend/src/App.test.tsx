@@ -6,6 +6,7 @@ import App from './App'
 import { AuthProvider } from './auth/AuthProvider'
 import { returnPathFrom } from './auth/returnPath'
 import { LanguageProvider } from './i18n/LanguageProvider'
+import { ThemeProvider } from './theme/ThemeProvider'
 
 const USER = { id: 'u1', email: 'a@example.com', name: 'Asha', diet: 'veg', allergens: [], city: 'Bengaluru', address: null, budget: null, is_eval: false }
 const CART = { restaurant_id: null, restaurant_name: null, items: [], subtotal: 0, total_amount: 0, item_count: 0 }
@@ -33,11 +34,13 @@ function open(path: string) {
   window.history.pushState(null, '', path)
   render(
     <BrowserRouter>
-      <LanguageProvider>
-        <AuthProvider>
-          <App />
-        </AuthProvider>
-      </LanguageProvider>
+      <ThemeProvider>
+        <LanguageProvider>
+          <AuthProvider>
+            <App />
+          </AuthProvider>
+        </LanguageProvider>
+      </ThemeProvider>
     </BrowserRouter>,
   )
 }
@@ -60,11 +63,13 @@ it.each(['/', '/profile', '/cart', '/orders?x=1', '/genie', '/restaurants/r1'])(
   const before = window.history.length
   render(
     <BrowserRouter>
-      <LanguageProvider>
-        <AuthProvider>
-          <App />
-        </AuthProvider>
-      </LanguageProvider>
+      <ThemeProvider>
+        <LanguageProvider>
+          <AuthProvider>
+            <App />
+          </AuthProvider>
+        </LanguageProvider>
+      </ThemeProvider>
     </BrowserRouter>,
   )
   await screen.findByText('Continue as guest')
