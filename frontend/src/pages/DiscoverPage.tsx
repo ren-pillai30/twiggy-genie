@@ -17,6 +17,8 @@ const BUDGET_CAP = 300
 const SEARCH_DEBOUNCE_MS = 300
 const SKELETONS = 8
 const RESULT_LIMIT = 50
+const STAGGER_MS = 20
+const STAGGER_STEPS = 5
 
 const SORTERS: Record<Exclude<Sort, 'relevance'>, (a: RestaurantSummary, b: RestaurantSummary) => number> = {
   rating: (a, b) => b.rating - a.rating,
@@ -132,7 +134,7 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
     }))
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 pb-28 pt-6 sm:px-6 sm:pt-10">
+    <div className="mx-auto max-w-[1360px] px-4 pb-24 pt-4 sm:px-6 sm:pt-6">
       <label className="relative block">
         <span className="sr-only">{strings.searchPlaceholder}</span>
         <input
@@ -141,25 +143,25 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
           maxLength={100}
           onChange={(event) => setSearch(event.target.value)}
           placeholder={strings.searchPlaceholder}
-          className="h-12 w-full rounded-xl border border-edge bg-canvas pl-4 pr-12 text-[15px] font-medium text-ink placeholder:text-faint focus:border-brand focus:outline-none"
+          className="h-11 w-full rounded-xl border border-edge bg-canvas pl-4 pr-12 text-[15px] font-medium text-ink placeholder:text-faint focus:border-brand focus:outline-none"
         />
         <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-muted">
           <Icon path={ICONS.search} />
         </span>
       </label>
 
-      <h1 className="mt-8 text-2xl font-extrabold tracking-tight text-ink-strong">
+      <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-ink-strong">
         {strings.restaurantsHeading}
         {city ? ` in ${city}` : ''}
       </h1>
 
-      <div className="scrollbar-none -mx-4 mt-4 flex gap-2.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+      <div className="scrollbar-none fade-right -mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 pr-12 sm:mx-0 sm:pl-0">
         <label className="relative inline-flex shrink-0 items-center">
           <span className="sr-only">Sort</span>
           <select
             value={sort}
             onChange={(event) => setSort(event.target.value as Sort)}
-            className={`h-full appearance-none rounded-full border py-2 pl-3.5 pr-8 text-sm font-medium text-ink focus:outline-none ${
+            className={`h-full appearance-none rounded-full border py-2 pl-3.5 pr-8 text-sm font-medium text-ink transition-[background-color,border-color] duration-[120ms] focus:outline-none ${
               sort === 'relevance' ? 'border-edge bg-canvas' : 'border-ink bg-strip'
             }`}
           >
@@ -198,7 +200,7 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
         ))}
       </div>
 
-      <div className="mt-8">
+      <div className="mt-5">
         {error ? (
           <div className="max-w-md space-y-3">
             <Notice tone="error">{error}</Notice>
@@ -207,7 +209,7 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
             </Button>
           </div>
         ) : sorted === null ? (
-          <div className="grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
             {Array.from({ length: SKELETONS }, (_, index) => (
               <RestaurantCardSkeleton key={index} />
             ))}
@@ -236,9 +238,13 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
             )}
           </div>
         ) : (
-          <ul className="grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
-            {sorted.map((restaurant) => (
-              <li key={restaurant.id}>
+          <ul className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
+            {sorted.map((restaurant, index) => (
+              <li
+                key={restaurant.id}
+                className="animate-rise"
+                style={{ animationDelay: `${Math.min(index, STAGGER_STEPS) * STAGGER_MS}ms` }}
+              >
                 <RestaurantCard restaurant={restaurant} />
               </li>
             ))}

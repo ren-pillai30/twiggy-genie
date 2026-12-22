@@ -47,7 +47,7 @@ export function Workspace({ token }: { token: string }) {
           <Route
             path="genie"
             element={
-              <div className="mx-auto grid max-w-[1200px] gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[1.6fr_1fr]">
+              <div className="mx-auto grid max-w-[1360px] gap-6 px-4 py-4 sm:px-6 sm:py-5 lg:grid-cols-[1.6fr_1fr]">
                 <GeniePane
                   entries={state.entries}
                   streaming={state.streaming}
@@ -61,7 +61,7 @@ export function Workspace({ token }: { token: string }) {
           <Route
             path="cart"
             element={
-              <div className="mx-auto grid max-w-[1200px] items-start gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[1.4fr_1fr]">
+              <div className="mx-auto grid max-w-[1360px] items-start gap-6 px-4 py-4 sm:px-6 sm:py-5 lg:grid-cols-[1.4fr_1fr]">
                 <CartPane
                   token={token}
                   cart={state.cart}
@@ -80,7 +80,7 @@ export function Workspace({ token }: { token: string }) {
           <Route
             path="group"
             element={
-              <div className="mx-auto max-w-[800px] px-4 py-6 sm:px-6">
+              <div className="mx-auto max-w-[800px] px-4 py-4 sm:px-6 sm:py-5">
                 <GroupPanel
                   controls={groupOrder}
                   restaurantId={state.cart?.restaurant_id ?? null}

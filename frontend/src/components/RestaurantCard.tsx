@@ -35,7 +35,7 @@ export function RestaurantCard({ restaurant }: { restaurant: RestaurantSummary }
   return (
     <Link
       to={`/restaurants/${encodeURIComponent(restaurant.id)}`}
-      className={`group block rounded-2xl transition-transform duration-200 hover:scale-[0.96] ${closed ? 'opacity-60 grayscale' : ''}`}
+      className={`lift group block rounded-2xl ${closed ? 'opacity-60 grayscale' : ''}`}
     >
       <div
         className="relative h-[170px] overflow-hidden rounded-2xl"
@@ -54,7 +54,7 @@ export function RestaurantCard({ restaurant }: { restaurant: RestaurantSummary }
           <p className="truncate text-xl font-extrabold uppercase tracking-tight text-white tabular-nums">{highlight}</p>
         </div>
       </div>
-      <div className="px-3 pt-3">
+      <div className="px-2 pt-2.5">
         <h3 className="truncate text-lg font-bold leading-snug tracking-tight text-ink-strong">{restaurant.name}</h3>
         <p className="mt-0.5 flex items-center gap-1 text-base font-semibold text-ink-strong tabular-nums">
           <StarIcon />

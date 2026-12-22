@@ -60,11 +60,11 @@ export function GroupPage() {
   return (
     <div className="min-h-full bg-canvas">
       <header className="sticky top-0 z-30 bg-canvas shadow-[var(--shadow-bar)]">
-        <div className="mx-auto flex h-16 max-w-[1200px] items-center px-4 sm:h-20 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-[1360px] items-center px-4 sm:h-[72px] sm:px-6">
           <Wordmark />
         </div>
       </header>
-      <main className="mx-auto max-w-[1200px] px-4 py-8 sm:px-6">
+      <main className="mx-auto max-w-[1360px] px-4 py-8 sm:px-6">
         <Label>Group order</Label>
         <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-ink-strong">
           {menu?.restaurant_name ?? 'Group order'}
@@ -109,7 +109,7 @@ export function GroupPage() {
                 ))}
               </ul>
             </section>
-            <aside className="rounded-2xl border border-line bg-canvas p-5 shadow-[var(--shadow-card)] lg:sticky lg:top-28">
+            <aside className="rounded-2xl border border-line bg-canvas p-5 shadow-[var(--shadow-card)] lg:sticky lg:top-24">
               <h2 className="text-lg font-extrabold tracking-tight text-ink-strong">So far</h2>
               <ul className="mt-2 divide-y divide-line text-sm">
                 {group.items.map((item, index) => (

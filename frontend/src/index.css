@@ -22,6 +22,7 @@
   --shadow-bar: 0 15px 40px -20px rgba(40, 44, 63, 0.15);
   --shadow-card: 0 2px 8px rgba(40, 44, 63, 0.08);
   --shadow-add: 0 3px 8px rgba(40, 44, 63, 0.12);
+  --ease-snap: cubic-bezier(0.2, 0, 0, 1);
 }
 
 @layer base {
@@ -51,5 +52,50 @@
 
   &::-webkit-scrollbar {
     display: none;
+  }
+}
+
+@utility fade-right {
+  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@utility animate-rise {
+  animation: rise 200ms var(--ease-snap) both;
+}
+
+@utility lift {
+  transition: transform 150ms var(--ease-snap);
+
+  &:hover {
+    transform: translateY(-2px);
+  }
+
+  &:active {
+    transform: scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
   }
 }

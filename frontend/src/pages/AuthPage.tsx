@@ -144,14 +144,14 @@ export function AuthPage() {
   return (
     <div className="min-h-full bg-canvas">
       <header className="sticky top-0 z-30 bg-canvas shadow-[var(--shadow-bar)]">
-        <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between px-4 sm:h-20 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-[1360px] items-center justify-between px-4 sm:h-[72px] sm:px-6">
           <Wordmark />
           <Button variant="ghost" onClick={toggle}>
             {language === 'en' ? 'Hinglish' : 'English'}
           </Button>
         </div>
       </header>
-      <main className="mx-auto grid max-w-[1200px] items-start gap-10 px-4 py-10 sm:px-6 lg:grid-cols-[1fr_440px] lg:py-16">
+      <main className="mx-auto grid max-w-[1360px] items-start gap-10 px-4 py-8 sm:px-6 lg:grid-cols-[1fr_440px] lg:py-12">
         <section className="lg:pt-10">
           <h1 className="max-w-xl text-4xl font-extrabold leading-[1.1] tracking-tight text-ink-strong sm:text-5xl">
             {strings.authHeading}

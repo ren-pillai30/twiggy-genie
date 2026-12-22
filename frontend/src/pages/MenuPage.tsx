@@ -172,7 +172,7 @@ export function MenuPage({ token, cart, onCart }: MenuPageProps) {
   const closed = !restaurant.is_open_now
 
   return (
-    <div className="mx-auto max-w-[800px] px-4 pb-32 pt-6 sm:px-6">
+    <div className="mx-auto max-w-[800px] px-4 pb-28 pt-4 sm:px-6">
       <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[11px] font-medium text-faint">
         <Link to="/" className="hover:text-ink">
           {strings.home}
@@ -183,7 +183,7 @@ export function MenuPage({ token, cart, onCart }: MenuPageProps) {
         <span className="truncate text-muted">{restaurant.name}</span>
       </nav>
 
-      <h1 className="mt-6 text-2xl font-extrabold tracking-tight text-ink-strong">{restaurant.name}</h1>
+      <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-ink-strong">{restaurant.name}</h1>
 
       <section className="mt-4 rounded-2xl bg-gradient-to-b from-canvas to-strip p-3 pt-0">
         <div className="flex items-start justify-between gap-4 rounded-2xl border border-line bg-canvas p-4 shadow-[var(--shadow-card)]">
@@ -225,11 +225,11 @@ export function MenuPage({ token, cart, onCart }: MenuPageProps) {
         )}
       </section>
 
-      <p className="mt-8 text-center text-xs font-bold uppercase tracking-[0.25em] text-muted">
+      <p className="mt-6 text-center text-xs font-bold uppercase tracking-[0.25em] text-muted">
         {strings.menuHeading}
       </p>
 
-      <div className="sticky top-16 z-20 -mx-4 mt-4 flex items-center gap-3 bg-canvas px-4 py-3 sm:top-20 sm:-mx-6 sm:px-6">
+      <div className="sticky top-16 z-20 -mx-4 mt-3 flex items-center gap-3 bg-canvas px-4 py-3 sm:top-[72px] sm:-mx-6 sm:px-6">
         <label className="relative flex-1">
           <span className="sr-only">{strings.menuSearch}</span>
           <input

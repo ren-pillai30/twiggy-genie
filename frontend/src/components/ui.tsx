@@ -19,7 +19,7 @@ export function Button({
   return (
     <button
       type="button"
-      className={`inline-flex items-center justify-center gap-2 text-sm font-bold transition-colors disabled:cursor-not-allowed ${VARIANTS[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-bold transition-[color,background-color,border-color,transform] duration-150 ease-[var(--ease-snap)] active:scale-[0.97] disabled:cursor-not-allowed disabled:active:scale-100 ${VARIANTS[variant]} ${className}`}
       {...props}
     />
   )
@@ -34,7 +34,7 @@ export function Chip({
     <button
       type="button"
       aria-pressed={active}
-      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-2 text-sm font-medium transition-colors ${
+      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-2 text-sm font-medium transition-[color,background-color,border-color,transform] duration-[120ms] ease-[var(--ease-snap)] active:scale-95 ${
         active
           ? 'border-ink bg-strip text-ink-strong'
           : 'border-edge bg-canvas text-ink hover:border-muted'
