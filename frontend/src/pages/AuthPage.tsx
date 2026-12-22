@@ -4,7 +4,8 @@ import type { Preferences } from '../api/endpoints'
 import type { Diet } from '../api/types'
 import { useAuth } from '../auth/context'
 import { useLanguage } from '../i18n/context'
-import { Button, Eyebrow, Field, inputClass } from '../components/ui'
+import { Button, Chip, Field, Notice, inputClass } from '../components/ui'
+import { Wordmark } from '../components/Wordmark'
 
 type Mode = 'guest' | 'login' | 'signup'
 
@@ -42,18 +43,12 @@ function PreferenceFields({
   return (
     <div className="space-y-4">
       <fieldset>
-        <legend className="mb-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-dim">Diet</legend>
-        <div className="grid grid-cols-4 border border-line">
+        <legend className="mb-2 text-xs font-semibold text-muted">Diet</legend>
+        <div className="flex flex-wrap gap-2">
           {DIETS.map((diet) => (
-            <button
-              key={diet.value}
-              type="button"
-              aria-pressed={value.diet === diet.value}
-              onClick={() => onChange({ ...value, diet: diet.value })}
-              className={`py-2 text-sm ${value.diet === diet.value ? 'bg-paper text-ink' : 'text-dim hover:text-paper'}`}
-            >
+            <Chip key={diet.value} active={value.diet === diet.value} onClick={() => onChange({ ...value, diet: diet.value })}>
               {diet.label}
-            </button>
+            </Chip>
           ))}
         </div>
       </fieldset>
@@ -74,7 +69,7 @@ function PreferenceFields({
             <li key={item}>
               <button
                 type="button"
-                className="border border-strong px-2 py-0.5 font-mono text-xs hover:border-paper"
+                className="rounded-full bg-strip px-3 py-1 text-xs font-semibold text-ink hover:bg-line"
                 onClick={() => onChange({ ...value, allergens: value.allergens.filter((term) => term !== item) })}
                 aria-label={`Remove ${item}`}
               >
@@ -147,81 +142,83 @@ export function AuthPage() {
   }
 
   return (
-    <main className="grid min-h-full lg:grid-cols-[1.1fr_1fr]">
-      <section className="flex flex-col justify-between border-b border-line p-8 lg:border-b-0 lg:border-r lg:p-14">
-        <div className="flex items-center justify-between">
-          <Eyebrow>Twiggy · Genie</Eyebrow>
+    <div className="min-h-full bg-canvas">
+      <header className="sticky top-0 z-30 bg-canvas shadow-[var(--shadow-bar)]">
+        <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between px-4 sm:h-20 sm:px-6">
+          <Wordmark />
           <Button variant="ghost" onClick={toggle}>
             {language === 'en' ? 'Hinglish' : 'English'}
           </Button>
         </div>
-        <div className="py-16">
-          <h1 className="font-serif text-6xl italic leading-[0.95] tracking-tight lg:text-8xl">Genie.</h1>
-          <p className="mt-6 max-w-md font-serif text-2xl leading-snug text-dim">{strings.tagline}</p>
-        </div>
-        <p className="max-w-sm font-mono text-[11px] uppercase leading-relaxed tracking-[0.18em] text-faint">
-          Diet, allergen and checkout rules are enforced on the server for every order.
-        </p>
-      </section>
-      <section className="flex items-center p-8 lg:p-14">
-        <form onSubmit={(event) => void submit(event)} className="w-full max-w-md space-y-6">
-          <div className="grid grid-cols-3 border border-line" role="tablist">
-            {(['guest', 'login', 'signup'] as const).map((item) => (
-              <button
-                key={item}
-                type="button"
-                role="tab"
-                aria-selected={mode === item}
-                onClick={() => setMode(item)}
-                className={`py-2 font-mono text-xs uppercase tracking-[0.18em] ${mode === item ? 'bg-paper text-ink' : 'text-dim hover:text-paper'}`}
-              >
-                {item === 'guest' ? 'Guest' : item === 'login' ? 'Sign in' : 'Sign up'}
-              </button>
-            ))}
-          </div>
-          {mode !== 'guest' && (
-            <div className="space-y-4">
-              {mode === 'signup' && (
-                <Field label="Name">
-                  <input className={inputClass} value={name} maxLength={100} onChange={(event) => setName(event.target.value)} />
-                </Field>
-              )}
-              <Field label="Email">
-                <input
-                  className={inputClass}
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  maxLength={254}
-                  onChange={(event) => setEmail(event.target.value)}
-                />
-              </Field>
-              <Field label="Password">
-                <input
-                  className={inputClass}
-                  type="password"
-                  required
-                  minLength={mode === 'signup' ? 8 : 1}
-                  maxLength={72}
-                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-              </Field>
+      </header>
+      <main className="mx-auto grid max-w-[1200px] items-start gap-10 px-4 py-10 sm:px-6 lg:grid-cols-[1fr_440px] lg:py-16">
+        <section className="lg:pt-10">
+          <h1 className="max-w-xl text-4xl font-extrabold leading-[1.1] tracking-tight text-ink-strong sm:text-5xl">
+            {strings.authHeading}
+          </h1>
+          <p className="mt-4 max-w-lg text-lg text-muted">{strings.tagline}</p>
+          <p className="mt-8 max-w-md border-l-4 border-brand pl-4 text-sm font-medium leading-relaxed text-muted">
+            {strings.authSubheading}
+          </p>
+        </section>
+        <section className="rounded-2xl border border-line bg-canvas p-6 shadow-[var(--shadow-card)] sm:p-8">
+          <form onSubmit={(event) => void submit(event)} className="space-y-6">
+            <div className="flex gap-6 border-b border-line" role="tablist">
+              {(['guest', 'login', 'signup'] as const).map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === item}
+                  onClick={() => setMode(item)}
+                  className={`-mb-px border-b-2 pb-3 text-[15px] font-bold transition-colors ${
+                    mode === item ? 'border-brand text-ink-strong' : 'border-transparent text-faint hover:text-ink'
+                  }`}
+                >
+                  {item === 'guest' ? 'Guest' : item === 'login' ? 'Sign in' : 'Sign up'}
+                </button>
+              ))}
             </div>
-          )}
-          {mode !== 'login' && <PreferenceFields value={preferences} onChange={setPreferences} />}
-          {error && (
-            <p role="alert" className="border-l-2 border-paper pl-3 text-sm">
-              {error}
-            </p>
-          )}
-          <Button type="submit" className="w-full py-3" disabled={busy}>
-            {mode === 'guest' ? 'Continue as guest' : mode === 'login' ? 'Sign in' : 'Create account'}
-          </Button>
-        </form>
-      </section>
-    </main>
+            {mode !== 'guest' && (
+              <div className="space-y-4">
+                {mode === 'signup' && (
+                  <Field label="Name">
+                    <input className={inputClass} value={name} maxLength={100} onChange={(event) => setName(event.target.value)} />
+                  </Field>
+                )}
+                <Field label="Email">
+                  <input
+                    className={inputClass}
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={email}
+                    maxLength={254}
+                    onChange={(event) => setEmail(event.target.value)}
+                  />
+                </Field>
+                <Field label="Password">
+                  <input
+                    className={inputClass}
+                    type="password"
+                    required
+                    minLength={mode === 'signup' ? 8 : 1}
+                    maxLength={72}
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                  />
+                </Field>
+              </div>
+            )}
+            {mode !== 'login' && <PreferenceFields value={preferences} onChange={setPreferences} />}
+            {error && <Notice tone="error">{error}</Notice>}
+            <Button type="submit" className="w-full py-3.5 uppercase tracking-wide" disabled={busy}>
+              {mode === 'guest' ? 'Continue as guest' : mode === 'login' ? 'Sign in' : 'Create account'}
+            </Button>
+          </form>
+        </section>
+      </main>
+    </div>
   )
 }

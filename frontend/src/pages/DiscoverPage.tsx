@@ -1,0 +1,202 @@
+import { useEffect, useMemo, useState } from 'react'
+import { ApiError } from '../api/client'
+import { api, type RestaurantQuery } from '../api/endpoints'
+import type { Diet, RestaurantSummary, UserOut } from '../api/types'
+import { RestaurantCard, RestaurantCardSkeleton } from '../components/RestaurantCard'
+import { ICONS } from '../components/icons'
+import { Button, Chip, Icon, Notice } from '../components/ui'
+import { useDebounced } from '../hooks/useDebounced'
+import { useLanguage } from '../i18n/context'
+
+type Sort = 'relevance' | 'rating' | 'eta' | 'price'
+
+const ALLERGEN_FILTERS = ['peanut', 'dairy', 'gluten', 'tree_nut', 'soy'] as const
+const TOP_RATED = 4
+const BUDGET_CAP = 300
+const SEARCH_DEBOUNCE_MS = 300
+const SKELETONS = 8
+const RESULT_LIMIT = 50
+
+const SORTERS: Record<Exclude<Sort, 'relevance'>, (a: RestaurantSummary, b: RestaurantSummary) => number> = {
+  rating: (a, b) => b.rating - a.rating,
+  eta: (a, b) => a.eta_minutes - b.eta_minutes,
+  price: (a, b) => (a.min_safe_price ?? Number.MAX_VALUE) - (b.min_safe_price ?? Number.MAX_VALUE),
+}
+
+interface Filters {
+  openNow: boolean
+  topRated: boolean
+  budget: boolean
+  diet: Diet | null
+  allergens: string[]
+}
+
+interface SearchResult {
+  key: string
+  restaurants: RestaurantSummary[] | null
+  error: string | null
+}
+
+const INITIAL_FILTERS: Filters = { openNow: false, topRated: false, budget: false, diet: null, allergens: [] }
+
+function toQuery(query: string, filters: Filters): RestaurantQuery {
+  return {
+    query,
+    diet: filters.diet,
+    excludeAllergens: filters.allergens,
+    minRating: filters.topRated ? TOP_RATED : null,
+    maxPrice: filters.budget ? BUDGET_CAP : null,
+    openNow: filters.openNow,
+    limit: RESULT_LIMIT,
+  }
+}
+
+export function DiscoverPage({ token, user }: { token: string; user: UserOut | null }) {
+  const { strings } = useLanguage()
+  const [search, setSearch] = useState('')
+  const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS)
+  const [sort, setSort] = useState<Sort>('relevance')
+  const [result, setResult] = useState<SearchResult | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const query = useDebounced(search, SEARCH_DEBOUNCE_MS)
+  const request = useMemo(() => toQuery(query, filters), [query, filters])
+  const requestKey = `${JSON.stringify(request)}#${attempt}`
+  const current = result?.key === requestKey ? result : null
+  const restaurants = current?.restaurants ?? null
+  const error = current?.error ?? null
+
+  useEffect(() => {
+    const abort = new AbortController()
+    api
+      .searchRestaurants(token, request, abort.signal)
+      .then((response) => setResult({ key: requestKey, restaurants: response.restaurants, error: null }))
+      .catch((caught: unknown) => {
+        if (!abort.signal.aborted) {
+          setResult({
+            key: requestKey,
+            restaurants: null,
+            error: caught instanceof ApiError ? caught.message : strings.loadFailed,
+          })
+        }
+      })
+    return () => abort.abort()
+  }, [token, request, requestKey, strings.loadFailed])
+
+  const sorted = useMemo(() => {
+    if (!restaurants || sort === 'relevance') {
+      return restaurants
+    }
+    return [...restaurants].sort(SORTERS[sort])
+  }, [restaurants, sort])
+
+  const strictDiet = user?.diet === 'veg' || user?.diet === 'jain'
+  const extraAllergens = ALLERGEN_FILTERS.filter((item) => !user?.allergens.includes(item))
+  const toggle = (key: 'openNow' | 'topRated' | 'budget') => setFilters((current) => ({ ...current, [key]: !current[key] }))
+  const toggleDiet = (diet: Diet) =>
+    setFilters((current) => ({ ...current, diet: current.diet === diet ? null : diet }))
+  const toggleAllergen = (allergen: string) =>
+    setFilters((current) => ({
+      ...current,
+      allergens: current.allergens.includes(allergen)
+        ? current.allergens.filter((item) => item !== allergen)
+        : [...current.allergens, allergen],
+    }))
+
+  return (
+    <div className="mx-auto max-w-[1200px] px-4 pb-28 pt-6 sm:px-6 sm:pt-10">
+      <label className="relative block">
+        <span className="sr-only">{strings.searchPlaceholder}</span>
+        <input
+          type="search"
+          value={search}
+          maxLength={100}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder={strings.searchPlaceholder}
+          className="h-12 w-full rounded-xl border border-edge bg-canvas pl-4 pr-12 text-[15px] font-medium text-ink placeholder:text-faint focus:border-brand focus:outline-none"
+        />
+        <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-muted">
+          <Icon path={ICONS.search} />
+        </span>
+      </label>
+
+      <h1 className="mt-8 text-2xl font-extrabold tracking-tight text-ink-strong">
+        {strings.restaurantsHeading}
+        {user?.city ? ` in ${user.city}` : ''}
+      </h1>
+
+      <div className="scrollbar-none -mx-4 mt-4 flex gap-2.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+        <label className="relative inline-flex shrink-0 items-center">
+          <span className="sr-only">Sort</span>
+          <select
+            value={sort}
+            onChange={(event) => setSort(event.target.value as Sort)}
+            className={`h-full appearance-none rounded-full border py-2 pl-3.5 pr-8 text-sm font-medium text-ink focus:outline-none ${
+              sort === 'relevance' ? 'border-edge bg-canvas' : 'border-ink bg-strip'
+            }`}
+          >
+            <option value="relevance">{strings.sortRelevance}</option>
+            <option value="rating">{strings.sortRating}</option>
+            <option value="eta">{strings.sortEta}</option>
+            <option value="price">{strings.sortPrice}</option>
+          </select>
+          <span className="pointer-events-none absolute right-2.5 text-muted">
+            <Icon path={ICONS.chevron} className="h-4 w-4" />
+          </span>
+        </label>
+        <Chip active={filters.openNow} onClick={() => toggle('openNow')}>
+          {strings.openNow}
+        </Chip>
+        <Chip active={filters.topRated} onClick={() => toggle('topRated')}>
+          {strings.topRated}
+        </Chip>
+        {!strictDiet && (
+          <Chip active={filters.diet === 'veg'} onClick={() => toggleDiet('veg')}>
+            {strings.pureVeg}
+          </Chip>
+        )}
+        {user?.diet !== 'jain' && (
+          <Chip active={filters.diet === 'jain'} onClick={() => toggleDiet('jain')}>
+            {strings.jainOnly}
+          </Chip>
+        )}
+        <Chip active={filters.budget} onClick={() => toggle('budget')}>
+          {strings.budgetPick}
+        </Chip>
+        {extraAllergens.map((allergen) => (
+          <Chip key={allergen} active={filters.allergens.includes(allergen)} onClick={() => toggleAllergen(allergen)}>
+            {strings.noAllergen} {allergen.replace('_', ' ')}
+          </Chip>
+        ))}
+      </div>
+
+      <div className="mt-8">
+        {error ? (
+          <div className="max-w-md space-y-3">
+            <Notice tone="error">{error}</Notice>
+            <Button variant="outline" onClick={() => setAttempt((count) => count + 1)}>
+              {strings.retry}
+            </Button>
+          </div>
+        ) : sorted === null ? (
+          <div className="grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
+            {Array.from({ length: SKELETONS }, (_, index) => (
+              <RestaurantCardSkeleton key={index} />
+            ))}
+          </div>
+        ) : sorted.length === 0 ? (
+          <p className="rounded-2xl bg-strip px-6 py-10 text-center text-[15px] font-medium text-muted">
+            {strings.noRestaurants}
+          </p>
+        ) : (
+          <ul className="grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
+            {sorted.map((restaurant) => (
+              <li key={restaurant.id}>
+                <RestaurantCard restaurant={restaurant} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  )
+}

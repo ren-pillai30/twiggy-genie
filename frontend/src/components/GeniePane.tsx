@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type Keyboard
 import { useSpeech } from '../hooks/useSpeech'
 import { useLanguage } from '../i18n/context'
 import type { ChatEntry } from '../state/genie'
-import { Button, PaneHeader } from './ui'
+import { ICONS } from './icons'
+import { Button, Chip, Icon } from './ui'
 
 const MAX_CHARS = 1000
 
@@ -18,7 +19,9 @@ function Bubble({ entry }: { entry: ChatEntry }) {
     return (
       <p
         role={entry.tone === 'error' ? 'alert' : 'status'}
-        className={`border-l-2 pl-3 font-mono text-xs ${entry.tone === 'error' ? 'border-paper text-paper' : 'border-strong text-dim'}`}
+        className={`mx-auto max-w-[90%] rounded-xl px-3.5 py-2 text-center text-[13px] font-medium ${
+          entry.tone === 'error' ? 'bg-alert-soft text-alert' : 'bg-veg-soft text-veg'
+        }`}
       >
         {entry.text}
       </p>
@@ -28,8 +31,10 @@ function Bubble({ entry }: { entry: ChatEntry }) {
   return (
     <div className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
       <div
-        className={`max-w-[85%] whitespace-pre-wrap break-words px-4 py-3 text-[15px] leading-relaxed ${
-          mine ? 'bg-paper text-ink' : 'border border-line bg-panel text-paper'
+        className={`max-w-[85%] whitespace-pre-wrap break-words px-4 py-2.5 text-[15px] leading-relaxed ${
+          mine
+            ? 'rounded-2xl rounded-br-md bg-ink-strong text-white'
+            : 'rounded-2xl rounded-bl-md bg-strip text-ink'
         }`}
       >
         {entry.text || <span className="animate-pulse text-faint">…</span>}
@@ -70,17 +75,28 @@ export function GeniePane({ entries, streaming, onSend, onStop }: GeniePaneProps
   }
 
   return (
-    <section className="flex min-h-0 flex-col border-line lg:border-r" aria-label={strings.genie}>
-      <PaneHeader index="01" title={strings.genie} />
-      <div ref={scroller} className="flex-1 space-y-4 overflow-y-auto px-5 py-5" aria-live="polite">
+    <section
+      className="flex min-h-[520px] flex-col rounded-2xl border border-line bg-canvas shadow-[var(--shadow-card)] lg:h-[calc(100vh-8rem)]"
+      aria-label={strings.genie}
+    >
+      <header className="flex items-center gap-3 border-b border-line px-5 py-4">
+        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-soft text-brand">
+          <Icon path={ICONS.genie} className="h-5 w-5" />
+        </span>
+        <div>
+          <h2 className="text-[17px] font-extrabold tracking-tight text-ink-strong">{strings.askGenie}</h2>
+          <p className="text-xs text-muted">{strings.tagline}</p>
+        </div>
+      </header>
+      <div ref={scroller} className="flex-1 space-y-3 overflow-y-auto px-5 py-5" aria-live="polite">
         {entries.length === 0 ? (
-          <div className="space-y-5 pt-6">
-            <p className="max-w-sm font-serif text-xl leading-snug text-dim">{strings.emptyChat}</p>
+          <div className="space-y-5 pt-4">
+            <p className="max-w-md text-[17px] font-semibold leading-snug text-ink">{strings.emptyChat}</p>
             <div className="flex flex-wrap gap-2">
               {strings.suggestions.map((suggestion) => (
-                <Button key={suggestion} variant="outline" onClick={() => onSend(suggestion)}>
+                <Chip key={suggestion} active={false} onClick={() => onSend(suggestion)}>
                   {suggestion}
-                </Button>
+                </Chip>
               ))}
             </div>
           </div>
@@ -89,7 +105,7 @@ export function GeniePane({ entries, streaming, onSend, onStop }: GeniePaneProps
         )}
       </div>
       <form onSubmit={submit} className="border-t border-line p-4">
-        <div className="flex items-end gap-2">
+        <div className="flex items-end gap-2 rounded-2xl border border-edge px-3 py-2 focus-within:border-brand">
           <textarea
             value={draft}
             onChange={(event) => setDraft(event.target.value.slice(0, MAX_CHARS))}
@@ -98,31 +114,35 @@ export function GeniePane({ entries, streaming, onSend, onStop }: GeniePaneProps
             maxLength={MAX_CHARS}
             placeholder={speech.listening ? strings.listening : strings.askPlaceholder}
             aria-label={strings.askPlaceholder}
-            className="min-h-[3rem] flex-1 resize-none border border-line bg-panel px-3 py-2 text-[15px] text-paper placeholder:text-faint focus:border-paper focus:outline-none"
+            className="min-h-[3rem] flex-1 resize-none bg-transparent py-1 text-[15px] text-ink placeholder:text-faint focus:outline-none"
           />
-          <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-1.5 pb-1">
             {speech.supported && (
-              <Button
-                variant="outline"
+              <button
+                type="button"
                 aria-pressed={speech.listening}
+                aria-label={speech.listening ? strings.listening : strings.speak}
+                title={speech.listening ? strings.listening : strings.speak}
                 onClick={speech.listening ? speech.stop : speech.start}
-                className={speech.listening ? 'animate-pulse border-paper' : ''}
+                className={`flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
+                  speech.listening ? 'animate-pulse bg-alert-soft text-alert' : 'text-muted hover:bg-strip hover:text-ink'
+                }`}
               >
-                {speech.listening ? strings.listening : strings.speak}
-              </Button>
+                <Icon path={ICONS.mic} />
+              </button>
             )}
             {streaming ? (
-              <Button variant="outline" onClick={onStop}>
+              <Button variant="outline" className="h-10 rounded-full px-4 py-0" onClick={onStop}>
                 {strings.stop}
               </Button>
             ) : (
-              <Button type="submit" disabled={!draft.trim()}>
+              <Button type="submit" className="h-10 rounded-full px-4 py-0" disabled={!draft.trim()}>
                 {strings.send}
               </Button>
             )}
           </div>
         </div>
-        <p className="mt-2 text-right font-mono text-[11px] text-faint">
+        <p className="mt-1.5 text-right text-[11px] text-faint tabular-nums">
           {draft.length}/{MAX_CHARS}
         </p>
       </form>

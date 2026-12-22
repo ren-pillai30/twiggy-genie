@@ -173,3 +173,51 @@ export type OrderStreamEvent =
   | { type: 'status'; data: { order_id: string; status: OrderStatus; at: string; order: OrderOut } }
   | { type: 'done'; data: { order_id: string; status: OrderStatus } }
   | { type: 'error'; data: { code: string; message: string } }
+
+export interface RestaurantSummary {
+  id: string
+  name: string
+  city: string
+  area: string | null
+  cuisines: string[]
+  rating: number
+  price_band: number | null
+  is_open_now: boolean
+  open_time: string | null
+  close_time: string | null
+  distance_km: number | null
+  eta_minutes: number
+  safe_dish_count: number
+  min_safe_price: number | null
+  untrusted_vendor_description: string | null
+}
+
+export interface SearchRestaurantsResponse {
+  restaurants: RestaurantSummary[]
+  count: number
+  applied_diet: Diet[]
+  applied_allergen_exclusions: string[]
+}
+
+export interface MenuDish {
+  id: string
+  name: string
+  price: number
+  diet_type: string
+  is_jain: boolean
+  allergens: string[]
+  category: string | null
+  prep_time_min: number | null
+  spice_level: number | null
+  rating: number | null
+  is_available: boolean
+  safe_for_user: boolean
+  blocked_reasons: string[]
+  untrusted_vendor_description: string | null
+}
+
+export interface MenuResponse {
+  restaurant: RestaurantSummary
+  dishes: MenuDish[]
+  hidden_unsafe_count: number
+}

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import type { PreviewOrderResponse } from '../api/types'
 import { clock, rupees } from '../format'
 import { useLanguage } from '../i18n/context'
-import { Button, Eyebrow } from './ui'
+import { Button, Label } from './ui'
 
 interface ConfirmationCardProps {
   preview: PreviewOrderResponse
@@ -27,50 +27,50 @@ export function ConfirmationCard({ preview, onConfirm, onDismiss }: Confirmation
   }
 
   return (
-    <article className="border border-paper bg-raised" aria-labelledby="confirm-title">
-      <div className="border-b border-line px-4 py-3">
-        <Eyebrow>{preview.restaurant_name}</Eyebrow>
-        <h3 id="confirm-title" className="font-serif text-xl italic">
+    <article className="overflow-hidden rounded-2xl border border-line bg-canvas" aria-labelledby="confirm-title">
+      <div className="border-b border-line bg-brand-soft px-4 py-3">
+        <Label>{preview.restaurant_name}</Label>
+        <h3 id="confirm-title" className="mt-0.5 text-lg font-extrabold tracking-tight text-ink-strong">
           {strings.confirmTitle}
         </h3>
       </div>
       <ul className="divide-y divide-line px-4">
         {preview.items.map((item) => (
-          <li key={item.dish_id} className="flex justify-between gap-3 py-2 text-sm">
+          <li key={item.dish_id} className="flex justify-between gap-3 py-2.5 text-sm text-ink">
             <span>
-              <span className="font-mono text-dim">{item.quantity}×</span> {item.name}
+              <span className="font-bold text-muted tabular-nums">{item.quantity} ×</span> {item.name}
             </span>
-            <span className="font-mono">{rupees(item.line_total)}</span>
+            <span className="font-medium tabular-nums">{rupees(item.line_total)}</span>
           </li>
         ))}
       </ul>
-      <dl className="space-y-1 border-t border-line px-4 py-3 text-sm">
+      <dl className="space-y-1.5 border-t border-line px-4 py-3 text-sm">
         <div className="flex justify-between">
-          <dt className="text-dim">{strings.eta}</dt>
-          <dd className="font-mono">
+          <dt className="text-muted">{strings.eta}</dt>
+          <dd className="font-bold text-ink-strong tabular-nums">
             {preview.eta_minutes} {strings.minutes}
           </dd>
         </div>
         <div className="flex justify-between text-base">
-          <dt className="font-serif italic">{strings.total}</dt>
-          <dd className="font-mono font-semibold" data-testid="preview-total">
+          <dt className="font-extrabold text-ink-strong">{strings.total}</dt>
+          <dd className="font-extrabold text-ink-strong tabular-nums" data-testid="preview-total">
             {rupees(preview.total_amount)}
           </dd>
         </div>
         <div className="flex justify-between text-xs text-faint">
           <dt>{strings.expires}</dt>
-          <dd className="font-mono">{clock(preview.expires_at)}</dd>
+          <dd className="tabular-nums">{clock(preview.expires_at)}</dd>
         </div>
       </dl>
       {preview.requires_high_value_ack && (
-        <div role="alert" className="mx-4 mb-3 border-2 border-paper p-3">
-          <p className="text-sm font-semibold uppercase tracking-wide">⚠ {strings.highValueWarning}</p>
-          <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm">
+        <div role="alert" className="mx-4 mb-3 rounded-xl border border-alert/40 bg-alert-soft p-3">
+          <p className="text-sm font-bold text-alert">{strings.highValueWarning}</p>
+          <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm text-ink">
             <input
               type="checkbox"
               checked={accepted}
               onChange={(event) => setAccepted(event.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-[var(--color-paper)]"
+              className="mt-0.5 h-4 w-4 accent-[var(--color-brand)]"
             />
             <span>
               {strings.highValueAck} ({rupees(preview.total_amount)})
@@ -79,7 +79,7 @@ export function ConfirmationCard({ preview, onConfirm, onDismiss }: Confirmation
         </div>
       )}
       <div className="flex gap-2 border-t border-line p-4">
-        <Button className="flex-1" disabled={blocked || submitting} onClick={() => void confirm()}>
+        <Button className="flex-1 py-3" disabled={blocked || submitting} onClick={() => void confirm()}>
           {strings.confirm}
         </Button>
         <Button variant="outline" onClick={onDismiss} disabled={submitting}>

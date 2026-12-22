@@ -1,61 +1,100 @@
+import { useCallback } from 'react'
+import { Navigate, Route, Routes, useLocation } from 'react-router'
+import type { CartView } from '../api/types'
+import { useAuth } from '../auth/context'
+import { AppHeader } from '../components/AppHeader'
+import { CartBar } from '../components/CartBar'
 import { CartPane } from '../components/CartPane'
 import { GeniePane } from '../components/GeniePane'
-import { TracePane } from '../components/TracePane'
-import { Button, Eyebrow } from '../components/ui'
-import { useAuth } from '../auth/context'
+import { GroupPanel } from '../components/GroupPanel'
+import { Toast } from '../components/Toast'
+import { OrderCard, TracePane } from '../components/TracePane'
 import { useGenie } from '../hooks/useGenie'
-import { useLanguage } from '../i18n/context'
+import { useGroupOrder } from '../hooks/useGroupOrder'
+import { DiscoverPage } from './DiscoverPage'
+import { MenuPage } from './MenuPage'
+
+const BAR_HIDDEN_ON = new Set(['/cart', '/genie'])
 
 export function Workspace({ token }: { token: string }) {
   const { user, logout } = useAuth()
-  const { strings, language, toggle } = useLanguage()
   const genie = useGenie(token)
-  const { state } = genie
+  const { state, setCart, dismissPreview, report } = genie
+  const { pathname } = useLocation()
+
+  const updateCart = useCallback(
+    (cart: CartView) => {
+      dismissPreview()
+      setCart(cart)
+    },
+    [dismissPreview, setCart],
+  )
+  const groupOrder = useGroupOrder(token, updateCart, report)
+  const cartCount = state.cart?.item_count ?? 0
+  const lastEntry = state.entries.at(-1)
+  const notice = lastEntry?.role === 'notice' && pathname !== '/genie' ? lastEntry : null
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="flex items-center justify-between gap-4 border-b border-paper px-5 py-3">
-        <div className="flex items-baseline gap-3">
-          <span className="font-serif text-2xl italic">Twiggy Genie</span>
-          <span className="hidden font-mono text-[11px] uppercase tracking-[0.2em] text-faint sm:inline">
-            {strings.tagline}
-          </span>
-        </div>
-        <div className="flex items-center gap-3">
-          {user && (
-            <Eyebrow>
-              {user.is_eval ? strings.guest : (user.name ?? user.email)} · {user.diet}
-              {user.allergens.length > 0 ? ` · no ${user.allergens.join(', ')}` : ''}
-            </Eyebrow>
-          )}
-          <Button variant="ghost" onClick={toggle}>
-            {language === 'en' ? 'Hinglish' : 'English'}
-          </Button>
-          <Button variant="outline" onClick={logout}>
-            {strings.signOut}
-          </Button>
-        </div>
-      </header>
-      <main className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[1.25fr_1fr_1fr] lg:overflow-hidden">
-        <GeniePane
-          entries={state.entries}
-          streaming={state.streaming}
-          onSend={(message) => void genie.send(message)}
-          onStop={genie.stop}
-        />
-        <CartPane
-          token={token}
-          cart={state.cart}
-          preview={state.preview}
-          busy={state.streaming}
-          onCart={genie.setCart}
-          onPreview={genie.requestPreview}
-          onDismissPreview={genie.dismissPreview}
-          onConfirm={genie.confirmOrder}
-          onError={genie.report}
-        />
-        <TracePane token={token} trace={state.trace} order={state.order} usage={state.usage} />
+    <div className="min-h-full bg-canvas">
+      <AppHeader user={user} cartCount={cartCount} onLogout={logout} />
+      <main>
+        <Routes>
+          <Route index element={<DiscoverPage token={token} user={user} />} />
+          <Route
+            path="restaurants/:restaurantId"
+            element={<MenuPage token={token} cart={state.cart} onCart={updateCart} />}
+          />
+          <Route
+            path="genie"
+            element={
+              <div className="mx-auto grid max-w-[1200px] gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[1.6fr_1fr]">
+                <GeniePane
+                  entries={state.entries}
+                  streaming={state.streaming}
+                  onSend={(message) => void genie.send(message)}
+                  onStop={genie.stop}
+                />
+                <TracePane token={token} trace={state.trace} order={state.order} usage={state.usage} />
+              </div>
+            }
+          />
+          <Route
+            path="cart"
+            element={
+              <div className="mx-auto grid max-w-[1200px] items-start gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[1.4fr_1fr]">
+                <CartPane
+                  token={token}
+                  cart={state.cart}
+                  preview={state.preview}
+                  busy={state.streaming}
+                  onCart={setCart}
+                  onPreview={genie.requestPreview}
+                  onDismissPreview={dismissPreview}
+                  onConfirm={genie.confirmOrder}
+                  onError={report}
+                />
+                <OrderCard token={token} order={state.order} />
+              </div>
+            }
+          />
+          <Route
+            path="group"
+            element={
+              <div className="mx-auto max-w-[800px] px-4 py-6 sm:px-6">
+                <GroupPanel
+                  controls={groupOrder}
+                  restaurantId={state.cart?.restaurant_id ?? null}
+                  restaurantName={state.cart?.restaurant_name ?? null}
+                  onError={report}
+                />
+              </div>
+            }
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
       </main>
+      <Toast notice={notice} />
+      {state.cart && cartCount > 0 && !BAR_HIDDEN_ON.has(pathname) && <CartBar cart={state.cart} />}
     </div>
   )
 }

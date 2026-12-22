@@ -3,7 +3,9 @@ import { useParams } from 'react-router'
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import type { PublicGroupMenu, PublicGroupOrder } from '../api/types'
-import { Button, Eyebrow, Field, inputClass } from '../components/ui'
+import { DishRow } from '../components/DishRow'
+import { Button, Field, Label, Notice, inputClass } from '../components/ui'
+import { Wordmark } from '../components/Wordmark'
 import { rupees } from '../format'
 
 const POLL_MS = 5000
@@ -55,58 +57,78 @@ export function GroupPage() {
   const open = group?.status === 'OPEN'
 
   return (
-    <main className="mx-auto max-w-3xl px-6 py-12">
-      <Eyebrow>Twiggy · Group order</Eyebrow>
-      <h1 className="mt-2 font-serif text-5xl italic">{menu?.restaurant_name ?? 'Group order'}</h1>
-      {!valid && <p className="mt-6 text-dim">This invite link is not valid.</p>}
-      {error && (
-        <p role="alert" className="mt-6 border-l-2 border-paper pl-3 text-sm">
-          {error}
-        </p>
-      )}
-      {valid && menu && group && (
-        <div className="mt-10 grid gap-10 md:grid-cols-[1.4fr_1fr]">
-          <section className="space-y-4">
-            <Field label="Your name">
-              <input className={inputClass} value={name} maxLength={40} onChange={(event) => setName(event.target.value)} />
-            </Field>
-            {!open && <p className="text-sm text-dim">The host has closed this group order.</p>}
-            <ul className="divide-y divide-line border-y border-line">
-              {menu.dishes.map((dish) => (
-                <li key={dish.id} className="flex items-start gap-4 py-3">
-                  <div className="min-w-0 flex-1">
-                    <p>{dish.name}</p>
-                    {dish.untrusted_vendor_description && (
-                      <p className="mt-0.5 text-xs text-faint">{dish.untrusted_vendor_description}</p>
-                    )}
-                  </div>
-                  <span className="font-mono text-sm">{rupees(dish.price)}</span>
-                  <Button variant="outline" disabled={!open || !name.trim()} onClick={() => void add(dish.id)}>
-                    Add
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </section>
-          <aside className="space-y-3">
-            <Eyebrow>So far</Eyebrow>
-            <ul className="divide-y divide-line text-sm">
-              {group.items.map((item, index) => (
-                <li key={`${item.dish_id}-${index}`} className="flex justify-between gap-2 py-2">
-                  <span>
-                    <span className="text-dim">{item.participant_name}:</span> {item.quantity}× {item.dish_name}
-                  </span>
-                  <span className="font-mono">{rupees(item.line_total)}</span>
-                </li>
-              ))}
-            </ul>
-            <p className="flex justify-between border-t border-paper pt-2 font-mono">
-              <span>Total</span>
-              <span>{rupees(group.subtotal)}</span>
-            </p>
-          </aside>
+    <div className="min-h-full bg-canvas">
+      <header className="sticky top-0 z-30 bg-canvas shadow-[var(--shadow-bar)]">
+        <div className="mx-auto flex h-16 max-w-[1200px] items-center px-4 sm:h-20 sm:px-6">
+          <Wordmark />
         </div>
-      )}
-    </main>
+      </header>
+      <main className="mx-auto max-w-[1200px] px-4 py-8 sm:px-6">
+        <Label>Group order</Label>
+        <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-ink-strong">
+          {menu?.restaurant_name ?? 'Group order'}
+        </h1>
+        {!valid && <p className="mt-6 text-muted">This invite link is not valid.</p>}
+        {error && (
+          <div className="mt-6 max-w-[800px]">
+            <Notice tone="error">{error}</Notice>
+          </div>
+        )}
+        {valid && menu && group && (
+          <div className="mt-6 grid items-start gap-8 lg:grid-cols-[minmax(0,800px)_1fr]">
+            <section>
+              <div className="rounded-2xl border border-line bg-canvas p-4 shadow-[var(--shadow-card)]">
+                <Field label="Your name">
+                  <input className={inputClass} value={name} maxLength={40} onChange={(event) => setName(event.target.value)} />
+                </Field>
+                {!open && <p className="mt-3 text-sm font-semibold text-alert">The host has closed this group order.</p>}
+              </div>
+              <ul className="mt-2">
+                {menu.dishes.map((dish) => (
+                  <DishRow
+                    key={dish.id}
+                    name={dish.name}
+                    price={dish.price}
+                    dietType={dish.diet_type}
+                    isJain={dish.is_jain}
+                    description={dish.untrusted_vendor_description}
+                    meta={dish.category}
+                    action={
+                      <Button
+                        variant="add"
+                        className="w-[120px]"
+                        disabled={!open || !name.trim()}
+                        aria-label={`Add ${dish.name}`}
+                        onClick={() => void add(dish.id)}
+                      >
+                        Add
+                      </Button>
+                    }
+                  />
+                ))}
+              </ul>
+            </section>
+            <aside className="rounded-2xl border border-line bg-canvas p-5 shadow-[var(--shadow-card)] lg:sticky lg:top-28">
+              <h2 className="text-lg font-extrabold tracking-tight text-ink-strong">So far</h2>
+              <ul className="mt-2 divide-y divide-line text-sm">
+                {group.items.map((item, index) => (
+                  <li key={`${item.dish_id}-${index}`} className="flex justify-between gap-2 py-2.5">
+                    <span className="text-ink">
+                      <span className="font-semibold text-muted">{item.participant_name}:</span>{' '}
+                      <span className="tabular-nums">{item.quantity} ×</span> {item.dish_name}
+                    </span>
+                    <span className="font-medium tabular-nums">{rupees(item.line_total)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 flex justify-between border-t-2 border-ink-strong pt-3 text-base font-extrabold text-ink-strong">
+                <span>Total</span>
+                <span className="tabular-nums">{rupees(group.subtotal)}</span>
+              </p>
+            </aside>
+          </div>
+        )}
+      </main>
+    </div>
   )
 }

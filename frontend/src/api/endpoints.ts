@@ -7,12 +7,14 @@ import type {
   Diet,
   EvalTokenResponse,
   GroupOrder,
+  MenuResponse,
   OrderList,
   OrderOut,
   OrderStreamEvent,
   PreviewOrderResponse,
   PublicGroupMenu,
   PublicGroupOrder,
+  SearchRestaurantsResponse,
   TokenResponse,
   UserOut,
 } from './types'
@@ -40,6 +42,37 @@ export interface SignupInput extends Preferences {
   email: string
   password: string
   name: string | null
+}
+
+export interface RestaurantQuery {
+  query: string
+  diet: Diet | null
+  excludeAllergens: string[]
+  minRating: number | null
+  maxPrice: number | null
+  openNow: boolean
+  limit: number
+}
+
+function restaurantSearchPath(input: RestaurantQuery): string {
+  const params = new URLSearchParams({ open_now: String(input.openNow), limit: String(input.limit) })
+  const query = input.query.trim()
+  if (query) {
+    params.set('query', query.slice(0, 100))
+  }
+  if (input.diet) {
+    params.set('diet', input.diet)
+  }
+  for (const allergen of input.excludeAllergens) {
+    params.append('exclude_allergens', allergen)
+  }
+  if (input.minRating !== null) {
+    params.set('min_rating', String(input.minRating))
+  }
+  if (input.maxPrice !== null) {
+    params.set('max_price', String(input.maxPrice))
+  }
+  return `/api/restaurants?${params.toString()}`
 }
 
 export function asChatEvent(event: { type: string; data: unknown }): ChatEvent | null {
@@ -83,7 +116,20 @@ export const api = {
   guestToken: (input: Preferences) =>
     request<EvalTokenResponse>('/api/eval/token', { method: 'POST', body: preferenceBody(input) }),
   me: (token: string) => request<UserOut>('/api/auth/me', { token }),
+  searchRestaurants: (token: string, input: RestaurantQuery, signal?: AbortSignal) =>
+    request<SearchRestaurantsResponse>(restaurantSearchPath(input), { token, ...(signal ? { signal } : {}) }),
+  menu: (token: string, restaurantId: string, signal?: AbortSignal) =>
+    request<MenuResponse>(`/api/restaurants/${encodeURIComponent(restaurantId)}/menu`, {
+      token,
+      ...(signal ? { signal } : {}),
+    }),
   cart: (token: string) => request<CartView>('/api/cart', { token }),
+  addToCart: (token: string, dishId: string, replaceCart: boolean) =>
+    request<CartView>('/api/cart/items', {
+      method: 'POST',
+      token,
+      body: { dish_id: dishId, quantity: 1, replace_cart: replaceCart },
+    }),
   setQuantity: (token: string, dishId: string, quantity: number) =>
     request<CartView>(`/api/cart/items/${encodeURIComponent(dishId)}`, {
       method: 'PATCH',

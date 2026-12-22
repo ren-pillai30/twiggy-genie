@@ -1,51 +1,129 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 
-type Variant = 'solid' | 'outline' | 'ghost'
+type Variant = 'primary' | 'outline' | 'ghost' | 'add'
 
 const VARIANTS: Record<Variant, string> = {
-  solid: 'bg-paper text-ink hover:bg-white disabled:bg-strong disabled:text-faint',
-  outline: 'border border-strong text-paper hover:border-paper disabled:text-faint disabled:border-line',
-  ghost: 'text-dim hover:text-paper disabled:text-faint',
+  primary:
+    'rounded-xl bg-brand px-4 py-2.5 text-white hover:bg-brand-deep disabled:bg-edge disabled:text-white',
+  outline:
+    'rounded-xl border border-edge bg-canvas px-4 py-2.5 text-ink hover:border-ink disabled:border-line disabled:text-faint',
+  ghost: 'rounded-lg px-3 py-2 text-muted hover:text-brand disabled:text-faint',
+  add: 'rounded-lg border border-line bg-canvas px-6 py-2 font-extrabold uppercase text-veg shadow-[var(--shadow-add)] hover:bg-strip disabled:text-faint disabled:shadow-none',
 }
 
 export function Button({
-  variant = 'solid',
+  variant = 'primary',
   className = '',
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
   return (
     <button
       type="button"
-      className={`inline-flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium tracking-wide transition-colors disabled:cursor-not-allowed ${VARIANTS[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 text-sm font-bold transition-colors disabled:cursor-not-allowed ${VARIANTS[variant]} ${className}`}
       {...props}
     />
   )
 }
 
-export function Eyebrow({ children }: { children: ReactNode }) {
-  return <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-faint">{children}</p>
+export function Chip({
+  active,
+  className = '',
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { active: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-2 text-sm font-medium transition-colors ${
+        active
+          ? 'border-ink bg-strip text-ink-strong'
+          : 'border-edge bg-canvas text-ink hover:border-muted'
+      } ${className}`}
+      {...props}
+    />
+  )
 }
 
-export function PaneHeader({ index, title, aside }: { index: string; title: string; aside?: ReactNode }) {
+export function Label({ children }: { children: ReactNode }) {
+  return <p className="text-xs font-bold uppercase tracking-wider text-faint">{children}</p>
+}
+
+export function SectionTitle({ title, aside }: { title: string; aside?: ReactNode }) {
   return (
-    <header className="flex items-end justify-between gap-4 border-b border-line px-5 pb-3 pt-5">
-      <div>
-        <Eyebrow>{index}</Eyebrow>
-        <h2 className="font-serif text-2xl italic leading-tight">{title}</h2>
-      </div>
+    <div className="flex items-center justify-between gap-4">
+      <h2 className="text-xl font-extrabold tracking-tight text-ink-strong">{title}</h2>
       {aside}
-    </header>
+    </div>
   )
 }
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-dim">{label}</span>
+      <span className="text-xs font-semibold text-muted">{label}</span>
       {children}
     </label>
   )
 }
 
 export const inputClass =
-  'w-full border border-line bg-panel px-3 py-2 text-sm text-paper placeholder:text-faint focus:border-paper focus:outline-none'
+  'w-full rounded-xl border border-edge bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-faint focus:border-brand focus:outline-none'
+
+export function DietMark({ dietType }: { dietType: string }) {
+  const veg = dietType === 'veg'
+  const egg = dietType === 'eggetarian'
+  const tone = veg ? 'border-veg' : egg ? 'border-brand' : 'border-alert'
+  const dot = veg ? 'bg-veg' : egg ? 'bg-brand' : 'bg-alert'
+  const label = veg ? 'Veg' : egg ? 'Contains egg' : 'Non-veg'
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] border-[1.5px] bg-canvas ${tone}`}
+    >
+      <span className={`h-2 w-2 rounded-full ${dot}`} />
+    </span>
+  )
+}
+
+export function StarIcon({ className = '' }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-flex h-[18px] w-[18px] items-center justify-center rounded-full bg-veg ${className}`}
+    >
+      <svg viewBox="0 0 20 20" className="h-2.5 w-2.5 fill-white">
+        <path d="M10 1.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L10 14.9l-5.2 2.7 1-5.8L1.5 7.7l5.9-.9z" />
+      </svg>
+    </span>
+  )
+}
+
+export function Icon({ path, className = 'h-5 w-5' }: { path: string; className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className={`shrink-0 fill-none stroke-current ${className}`}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={path} />
+    </svg>
+  )
+}
+
+export function Notice({ tone, children }: { tone: 'error' | 'normal'; children: ReactNode }) {
+  return (
+    <p
+      role={tone === 'error' ? 'alert' : 'status'}
+      className={`rounded-xl px-3.5 py-2.5 text-sm font-medium ${
+        tone === 'error' ? 'bg-alert-soft text-alert' : 'bg-strip text-muted'
+      }`}
+    >
+      {children}
+    </p>
+  )
+}

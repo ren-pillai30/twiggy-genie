@@ -1,54 +1,22 @@
-import { useCallback, useEffect, useState } from 'react'
-import { api } from '../api/endpoints'
-import type { CartView, GroupOrder } from '../api/types'
+import { useState } from 'react'
+import { Link } from 'react-router'
+import type { GroupOrderControls } from '../hooks/useGroupOrder'
 import { rupees } from '../format'
 import { useLanguage } from '../i18n/context'
-import { Button, Eyebrow } from './ui'
-
-const POLL_MS = 5000
+import { ICONS } from './icons'
+import { Button, Icon, SectionTitle } from './ui'
 
 interface GroupPanelProps {
-  token: string
+  controls: GroupOrderControls
   restaurantId: string | null
-  onCart: (cart: CartView) => void
+  restaurantName: string | null
   onError: (error: unknown) => void
 }
 
-export function GroupPanel({ token, restaurantId, onCart, onError }: GroupPanelProps) {
+export function GroupPanel({ controls, restaurantId, restaurantName, onError }: GroupPanelProps) {
   const { strings } = useLanguage()
-  const [group, setGroup] = useState<GroupOrder | null>(null)
+  const { group, shareUrl, start, checkout } = controls
   const [copied, setCopied] = useState(false)
-  const shareUrl = group ? `${window.location.origin}/g/${encodeURIComponent(group.share_code)}` : ''
-
-  const refresh = useCallback(async () => {
-    if (!group) {
-      return
-    }
-    try {
-      setGroup(await api.group(token, group.id))
-    } catch (error) {
-      onError(error)
-    }
-  }, [group, token, onError])
-
-  useEffect(() => {
-    if (!group || group.status !== 'OPEN') {
-      return
-    }
-    const timer = window.setInterval(() => void refresh(), POLL_MS)
-    return () => window.clearInterval(timer)
-  }, [group, refresh])
-
-  const start = async () => {
-    if (!restaurantId) {
-      return
-    }
-    try {
-      setGroup(await api.createGroup(token, restaurantId))
-    } catch (error) {
-      onError(error)
-    }
-  }
 
   const copy = async () => {
     try {
@@ -60,51 +28,63 @@ export function GroupPanel({ token, restaurantId, onCart, onError }: GroupPanelP
     }
   }
 
-  const checkout = async () => {
-    if (!group) {
-      return
-    }
-    try {
-      onCart(await api.checkoutGroup(token, group.id))
-      setGroup({ ...group, status: 'CHECKED_OUT' })
-    } catch (error) {
-      onError(error)
-    }
-  }
-
   return (
-    <section className="space-y-3 border-t border-line px-5 py-4" aria-label={strings.group}>
-      <Eyebrow>{strings.group}</Eyebrow>
+    <section
+      className="rounded-2xl border border-line bg-canvas p-5 shadow-[var(--shadow-card)]"
+      aria-label={strings.group}
+    >
+      <SectionTitle
+        title={strings.group}
+        aside={
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-soft text-brand">
+            <Icon path={ICONS.group} />
+          </span>
+        }
+      />
       {!group ? (
-        <>
-          {!restaurantId && <p className="text-sm text-dim">{strings.groupHint}</p>}
-          <Button variant="outline" disabled={!restaurantId} onClick={() => void start()}>
+        <div className="mt-4 space-y-4">
+          {restaurantId ? (
+            <p className="text-sm text-muted">
+              <span className="font-bold text-ink-strong">{restaurantName}</span>
+            </p>
+          ) : (
+            <p className="text-sm text-muted">
+              {strings.groupHint}{' '}
+              <Link to="/" className="font-bold text-brand">
+                {strings.continueBrowsing}
+              </Link>
+            </p>
+          )}
+          <Button disabled={!restaurantId} onClick={() => void (restaurantId ? start(restaurantId) : undefined)}>
             {strings.startGroup}
           </Button>
-        </>
+        </div>
       ) : (
-        <div className="space-y-3">
-          <p className="font-serif text-lg italic">{group.restaurant_name}</p>
+        <div className="mt-4 space-y-4">
+          <p className="text-base font-bold text-ink-strong">{group.restaurant_name}</p>
           <div className="flex items-center gap-2">
-            <code className="flex-1 truncate border border-line bg-panel px-2 py-1.5 font-mono text-xs text-dim">
+            <code className="flex-1 truncate rounded-xl bg-strip px-3 py-2.5 font-mono text-xs text-muted">
               {shareUrl}
             </code>
             <Button variant="outline" onClick={() => void copy()}>
               {copied ? strings.copied : strings.copyLink}
             </Button>
           </div>
-          <ul className="divide-y divide-line text-sm">
-            {group.items.map((item, index) => (
-              <li key={`${item.dish_id}-${index}`} className="flex justify-between gap-2 py-1.5">
-                <span>
-                  <span className="text-dim">{item.participant_name}:</span> {item.quantity}× {item.dish_name}
-                </span>
-                <span className="font-mono">{rupees(item.line_total)}</span>
-              </li>
-            ))}
-          </ul>
+          {group.items.length > 0 && (
+            <ul className="divide-y divide-line text-sm">
+              {group.items.map((item, index) => (
+                <li key={`${item.dish_id}-${index}`} className="flex justify-between gap-2 py-2">
+                  <span className="text-ink">
+                    <span className="font-semibold text-muted">{item.participant_name}:</span>{' '}
+                    <span className="tabular-nums">{item.quantity} ×</span> {item.dish_name}
+                  </span>
+                  <span className="font-medium tabular-nums">{rupees(item.line_total)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
           <Button
-            className="w-full"
+            className="w-full py-3"
             disabled={group.status !== 'OPEN' || group.items.length === 0}
             onClick={() => void checkout()}
           >

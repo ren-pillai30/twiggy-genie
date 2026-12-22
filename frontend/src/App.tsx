@@ -7,7 +7,11 @@ import { Workspace } from './pages/Workspace'
 function Home() {
   const { token, loading } = useAuth()
   if (loading) {
-    return <p className="p-8 font-mono text-xs uppercase tracking-[0.2em] text-faint">Loading…</p>
+    return (
+      <div className="flex min-h-full items-center justify-center p-8">
+        <span className="h-8 w-8 animate-spin rounded-full border-[3px] border-strip border-t-brand" role="status" aria-label="Loading" />
+      </div>
+    )
   }
   return token ? <Workspace token={token} /> : <AuthPage />
 }
