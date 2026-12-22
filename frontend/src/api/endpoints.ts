@@ -182,7 +182,7 @@ export const api = {
       body: { confirmation_id: confirmationId, confirm_high_value: confirmHighValue },
       headers: { 'Idempotency-Key': idempotencyKey },
     }),
-  orders: (token: string) => request<OrderList>('/api/orders?limit=10', { token }),
+  orders: (token: string, signal: AbortSignal) => request<OrderList>('/api/orders?limit=50', { token, signal }),
   cancelOrder: (token: string, orderId: string) =>
     request<OrderOut>(`/api/orders/${encodeURIComponent(orderId)}/cancel`, {
       method: 'POST',

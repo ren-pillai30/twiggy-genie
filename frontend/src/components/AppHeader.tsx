@@ -37,7 +37,8 @@ export function AppHeader({ user, cartCount, onLogout }: AppHeaderProps) {
     { to: '/', label: strings.explore, icon: ICONS.search },
     { to: '/genie', label: strings.askGenie, icon: ICONS.genie },
     { to: '/group', label: strings.group, icon: ICONS.group },
-    { to: '/profile', label: user && !user.is_eval && user.name ? user.name : strings.profile, icon: ICONS.user },
+    { to: '/orders', label: strings.orders, icon: ICONS.orders },
+    { to: '/profile', label: (!user?.is_eval && user?.name?.trim().split(/\s+/)[0]) || strings.profile, icon: ICONS.user },
   ]
 
   useEffect(() => {
@@ -80,7 +81,7 @@ export function AppHeader({ user, cartCount, onLogout }: AppHeaderProps) {
             <LanguageToggle compact className="mx-2" />
             <button type="button" onClick={onLogout} aria-label={strings.signOut} title={strings.signOut} className={`${BAR_ITEM} ${tone(false)}`}>
               <Icon path={ICONS.logout} />
-              <span className="hidden xl:inline">{strings.signOut}</span>
+              <span className="hidden 2xl:inline">{strings.signOut}</span>
             </button>
           </nav>
           <NavLink

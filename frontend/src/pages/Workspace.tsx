@@ -18,9 +18,10 @@ import { statusLabel } from '../format'
 import { useLanguage } from '../i18n/context'
 import { DiscoverPage } from './DiscoverPage'
 import { MenuPage } from './MenuPage'
+import { OrdersPage } from './OrdersPage'
 import { ProfilePage } from './ProfilePage'
 
-const BAR_HIDDEN_ON = new Set(['/cart', '/genie', '/profile'])
+const BAR_HIDDEN_ON = new Set(['/cart', '/genie', '/orders', '/profile'])
 const STATUS_RANK: Record<OrderStatus, number> = {
   PLACED: 0,
   ACCEPTED: 1,
@@ -163,6 +164,7 @@ export function Workspace({ token }: { token: string }) {
               </div>
             }
           />
+          <Route path="orders" element={<OrdersPage token={token} />} />
           {user && <Route path="profile" element={<ProfilePage key={user.id} user={user} />} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

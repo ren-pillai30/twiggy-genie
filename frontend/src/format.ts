@@ -1,3 +1,5 @@
+import type { OrderStatus } from './api/types'
+
 const RUPEE = new Intl.NumberFormat('en-IN', {
   style: 'currency',
   currency: 'INR',
@@ -43,6 +45,10 @@ export function statusLabel(status: string): string {
     .split('_')
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(' ')
+}
+
+export function isInProgress(status: OrderStatus): boolean {
+  return status !== 'DELIVERED' && status !== 'CANCELLED'
 }
 
 export function compactJson(value: unknown): string {

@@ -5,7 +5,7 @@ import { useLanguage } from '../i18n/context'
 import { orderReference, testPaymentPath } from '../payment'
 import { SectionTitle } from './ui'
 
-export function OrderBill({ order }: { order: OrderOut }) {
+export function OrderBill({ order, wide = false }: { order: OrderOut; wide?: boolean }) {
   const { strings } = useLanguage()
   const reference = orderReference(order.order_id)
   const path = testPaymentPath(order.order_id)
@@ -17,7 +17,7 @@ export function OrderBill({ order }: { order: OrderOut }) {
         title={strings.bill}
         aside={<span className="text-xs font-semibold text-muted tabular-nums">#{reference}</span>}
       />
-      <div className="mt-4 flex flex-col gap-5 sm:flex-row sm:items-start lg:flex-col xl:flex-row">
+      <div className={`mt-4 flex flex-col gap-5 sm:flex-row sm:items-start ${wide ? '' : 'lg:flex-col xl:flex-row'}`}>
         <div className="w-full min-w-0 flex-1 text-sm">
           <p className="break-words font-bold text-ink-strong">{order.restaurant_name}</p>
           <p className="text-xs text-muted tabular-nums">{dateTime(order.placed_at)}</p>

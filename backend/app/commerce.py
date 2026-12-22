@@ -716,6 +716,7 @@ class CommerceService:
             status_history=[status_event(OrderStatus.PLACED, now)],
             idempotency_key=idempotency_key,
             placed_at=now,
+            created_at=now,
         )
         confirmation.consumed = True
         confirmation.consumed_at = now
@@ -755,7 +756,7 @@ class CommerceService:
             await self.session.scalars(
                 select(Order)
                 .where(Order.user_id == user.id)
-                .order_by(Order.created_at.desc())
+                .order_by(Order.created_at.desc(), Order.id)
                 .limit(limit)
             )
         ).all()
