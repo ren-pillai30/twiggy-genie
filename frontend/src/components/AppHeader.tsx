@@ -5,6 +5,7 @@ import { useLanguage } from '../i18n/context'
 import { profileSummary } from '../profile'
 import { CitySwitcher } from './CitySwitcher'
 import { ICONS } from './icons'
+import { LanguageToggle } from './LanguageToggle'
 import { Icon } from './ui'
 import { Wordmark } from './Wordmark'
 
@@ -29,10 +30,9 @@ function tone(isActive: boolean): string {
 }
 
 export function AppHeader({ user, cartCount, onLogout }: AppHeaderProps) {
-  const { strings, language, toggle } = useLanguage()
+  const { strings } = useLanguage()
   const [open, setOpen] = useState(false)
   const close = () => setOpen(false)
-  const nextLanguage = language === 'en' ? 'Hinglish' : 'English'
   const items: NavItem[] = [
     { to: '/', label: strings.explore, icon: ICONS.search },
     { to: '/genie', label: strings.askGenie, icon: ICONS.genie },
@@ -74,13 +74,10 @@ export function AppHeader({ user, cartCount, onLogout }: AppHeaderProps) {
                 className={({ isActive }) => `${BAR_ITEM} ${tone(isActive)}`}
               >
                 <Icon path={item.icon} />
-                <span className="hidden max-w-[120px] truncate xl:inline">{item.label}</span>
+                <span className="hidden max-w-[136px] truncate xl:inline">{item.label}</span>
               </NavLink>
             ))}
-            <button type="button" onClick={toggle} aria-label={nextLanguage} title={nextLanguage} className={`${BAR_ITEM} ${tone(false)}`}>
-              <Icon path={ICONS.globe} />
-              <span className="hidden xl:inline">{nextLanguage}</span>
-            </button>
+            <LanguageToggle compact className="mx-2" />
             <button type="button" onClick={onLogout} aria-label={strings.signOut} title={strings.signOut} className={`${BAR_ITEM} ${tone(false)}`}>
               <Icon path={ICONS.logout} />
               <span className="hidden xl:inline">{strings.signOut}</span>
@@ -137,10 +134,10 @@ export function AppHeader({ user, cartCount, onLogout }: AppHeaderProps) {
                 <span className="truncate">{item.label}</span>
               </NavLink>
             ))}
-            <button type="button" onClick={toggle} className={`${DRAWER_ITEM} ${tone(false)}`}>
+            <div className="flex h-12 items-center gap-3 px-3 text-ink">
               <Icon path={ICONS.globe} />
-              {nextLanguage}
-            </button>
+              <LanguageToggle />
+            </div>
             <button type="button" onClick={onLogout} className={`${DRAWER_ITEM} border-t border-line ${tone(false)}`}>
               <Icon path={ICONS.logout} />
               {strings.signOut}

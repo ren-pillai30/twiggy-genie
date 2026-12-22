@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef } from 'react'
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import type { CartView, OrderOut, PreviewOrderResponse } from '../api/types'
+import { useLanguage } from '../i18n/context'
 import { genieReducer, initialGenieState, type GenieState } from '../state/genie'
 
 const MAX_MESSAGE_CHARS = 1000
@@ -40,6 +41,7 @@ function describe(error: unknown): string {
 
 export function useGenie(token: string): GenieControls {
   const [state, dispatch] = useReducer(genieReducer, initialGenieState)
+  const { language } = useLanguage()
   const controller = useRef<AbortController | null>(null)
   const sessionRef = useRef<string | null>(null)
 
@@ -79,7 +81,7 @@ export function useGenie(token: string): GenieControls {
       controller.current = abort
       dispatch({ type: 'user_message', id: crypto.randomUUID(), replyId: crypto.randomUUID(), text })
       try {
-        await api.chat(token, text, sessionRef.current, abort.signal, (event) =>
+        await api.chat(token, text, sessionRef.current, language, abort.signal, (event) =>
           dispatch({ type: 'stream_event', event, at: performance.now() }),
         )
       } catch (error) {
@@ -92,7 +94,7 @@ export function useGenie(token: string): GenieControls {
         void refreshCart()
       }
     },
-    [token, report, refreshCart],
+    [token, language, report, refreshCart],
   )
 
   const stop = useCallback(() => controller.current?.abort(), [])

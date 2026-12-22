@@ -4,6 +4,7 @@ import type { Preferences } from '../api/endpoints'
 import { useAuth } from '../auth/context'
 import { useLanguage } from '../i18n/context'
 import { BouncingDotsLoader } from '../components/BouncingDotsLoader'
+import { LanguageToggle } from '../components/LanguageToggle'
 import { PreferenceFields } from '../components/PreferenceFields'
 import { Button, Field, Notice, inputClass } from '../components/ui'
 import { Wordmark } from '../components/Wordmark'
@@ -12,7 +13,7 @@ type Mode = 'guest' | 'login' | 'signup'
 
 export function AuthPage() {
   const { login, signup, continueAsGuest } = useAuth()
-  const { strings, language, toggle } = useLanguage()
+  const { strings } = useLanguage()
   const [mode, setMode] = useState<Mode>('guest')
   const [preferences, setPreferences] = useState<Preferences>({
     diet: 'veg',
@@ -51,9 +52,7 @@ export function AuthPage() {
       <header className="sticky top-0 z-30 border-b border-line bg-canvas">
         <div className="mx-auto flex h-[var(--header-h)] max-w-[1360px] items-center justify-between px-4 sm:px-6">
           <Wordmark />
-          <Button variant="ghost" onClick={toggle}>
-            {language === 'en' ? 'Hinglish' : 'English'}
-          </Button>
+          <LanguageToggle />
         </div>
       </header>
       <main className="mx-auto grid max-w-[1360px] items-start gap-6 px-4 py-6 sm:px-6 sm:py-8 lg:grid-cols-[1fr_440px] lg:gap-10 lg:py-12">

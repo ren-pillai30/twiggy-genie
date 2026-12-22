@@ -1,3 +1,4 @@
+import type { Language } from '../i18n/strings'
 import { ApiError, isRecord, request } from './client'
 import { streamSse } from './sse'
 import type {
@@ -217,12 +218,13 @@ export const api = {
     token: string,
     message: string,
     sessionId: string | null,
+    language: Language,
     signal: AbortSignal,
     onEvent: (event: ChatEvent) => void,
   ) =>
     streamSse(
       '/api/chat',
-      { method: 'POST', token, signal, body: sessionId ? { message, session_id: sessionId } : { message } },
+      { method: 'POST', token, signal, body: { message, language, ...(sessionId ? { session_id: sessionId } : {}) } },
       (raw) => {
         const event = asChatEvent(raw)
         if (event) {

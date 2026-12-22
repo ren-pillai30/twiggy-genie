@@ -5,7 +5,7 @@ export interface LanguageValue {
   language: Language
   strings: Strings
   speechLocale: string
-  toggle: () => void
+  setLanguage: (language: Language) => void
 }
 
 export const LanguageContext = createContext<LanguageValue | null>(null)

@@ -4,6 +4,8 @@ import { useLanguage } from '../i18n/context'
 import type { ChatEntry } from '../state/genie'
 import { BouncingDotsLoader } from './BouncingDotsLoader'
 import { ICONS } from './icons'
+import { LanguageToggle } from './LanguageToggle'
+import { Markdown } from './Markdown'
 import { Button, Chip, Icon } from './ui'
 
 const MAX_CHARS = 1000
@@ -33,13 +35,13 @@ function Bubble({ entry }: { entry: ChatEntry }) {
   return (
     <div className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
       <div
-        className={`max-w-[85%] whitespace-pre-wrap break-words px-4 py-2.5 text-[15px] leading-relaxed ${
+        className={`max-w-[85%] break-words px-4 py-2.5 text-[15px] leading-relaxed ${
           mine
-            ? 'rounded-2xl rounded-br-md bg-ink-strong text-white'
+            ? 'whitespace-pre-wrap rounded-2xl rounded-br-md bg-ink-strong text-white'
             : 'rounded-2xl rounded-bl-md bg-strip text-ink'
         }`}
       >
-        {entry.text || <BouncingDotsLoader compact />}
+        {!entry.text ? <BouncingDotsLoader compact /> : mine ? entry.text : <Markdown text={entry.text} />}
       </div>
     </div>
   )
@@ -85,10 +87,11 @@ export function GeniePane({ entries, streaming, initialDraft, onSend, onStop }: 
         <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-soft text-brand">
           <Icon path={ICONS.genie} className="h-5 w-5" />
         </span>
-        <div>
+        <div className="min-w-0 flex-1">
           <h2 className="text-[17px] font-extrabold tracking-tight text-ink-strong">{strings.askGenie}</h2>
           <p className="text-xs text-muted">{strings.tagline}</p>
         </div>
+        <LanguageToggle compact className="lg:hidden" />
       </header>
       <div ref={scroller} className="flex-1 space-y-3 overflow-y-auto px-5 py-5" aria-live="polite">
         {entries.length === 0 ? (

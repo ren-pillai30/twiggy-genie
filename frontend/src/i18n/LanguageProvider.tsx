@@ -5,7 +5,7 @@ import { SPEECH_LOCALE, STRINGS, type Language } from './strings'
 const STORAGE_KEY = 'twiggy.language'
 
 function initialLanguage(): Language {
-  return window.localStorage.getItem(STORAGE_KEY) === 'hinglish' ? 'hinglish' : 'en'
+  return window.localStorage.getItem(STORAGE_KEY) === 'hinglish' ? 'hinglish' : 'english'
 }
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
@@ -15,12 +15,10 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
       language,
       strings: STRINGS[language],
       speechLocale: SPEECH_LOCALE[language],
-      toggle: () =>
-        setLanguage((current) => {
-          const next: Language = current === 'en' ? 'hinglish' : 'en'
-          window.localStorage.setItem(STORAGE_KEY, next)
-          return next
-        }),
+      setLanguage: (next) => {
+        window.localStorage.setItem(STORAGE_KEY, next)
+        setLanguage(next)
+      },
     }),
     [language],
   )

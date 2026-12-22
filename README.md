@@ -277,7 +277,7 @@ The run happened between 03:40 and 04:19 IST, when every restaurant in the datas
 
 ## Bonus features
 
-- **Hinglish.** Genie understands and replies in Hinglish. The UI has an EN / Hinglish toggle for its own text and for the speech locale.
+- **Hinglish.** The English / Hinglish switch sets the UI text, the speech locale and Genie's reply language, sent as `language` on `POST /api/chat`. Genie understands Hinglish in both modes. Without `language`, it follows the user's style.
 - **Voice input.** The browser's Web Speech API listens in `en-IN` or `hi-IN`. The mic button is hidden where speech isn't supported.
 - **Context-aware suggestions.** Suggestions use the IST time of day, live Open-Meteo weather for the user's city (with a graceful fallback) and the user's top past dishes.
 - **Group orders.** The host shares a `/g/<code>` link. Guests add dishes that pass the host's diet and allergen rules, without logging in and without seeing any of the host's PII. The host then moves the group items into the cart for normal checkout.

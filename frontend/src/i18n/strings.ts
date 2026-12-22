@@ -1,6 +1,6 @@
-export type Language = 'en' | 'hinglish'
+export type Language = 'english' | 'hinglish'
 
-export const SPEECH_LOCALE: Record<Language, string> = { en: 'en-IN', hinglish: 'hi-IN' }
+export const SPEECH_LOCALE: Record<Language, string> = { english: 'en-IN', hinglish: 'hi-IN' }
 
 const en = {
   explore: 'Explore',
@@ -280,4 +280,4 @@ const hinglish: Strings = {
   reviewTitle: 'Order dekho',
 }
 
-export const STRINGS: Record<Language, Strings> = { en, hinglish }
+export const STRINGS: Record<Language, Strings> = { english: en, hinglish }
