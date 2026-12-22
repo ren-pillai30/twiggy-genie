@@ -24,8 +24,9 @@ def _dummy_hash(rounds: int) -> bytes:
 
 
 def verify_password(password: str, password_hash: str | None, rounds: int) -> bool:
-    candidate = password.encode()[:72]
-    if password_hash is None:
+    encoded = password.encode()
+    candidate = encoded[:72]
+    if password_hash is None or len(encoded) > 72:
         bcrypt.checkpw(candidate, _dummy_hash(rounds))
         return False
     try:

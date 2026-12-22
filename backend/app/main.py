@@ -12,7 +12,12 @@ from app.db import Database
 from app.llm import GeminiClient
 from app.logging_config import configure_logging
 from app.mcp_server import MCPGateway
-from app.middleware import install_exception_handlers, install_middleware
+from app.middleware import (
+    BodyLimitMiddleware,
+    SecurityHeadersMiddleware,
+    install_exception_handlers,
+    install_middleware,
+)
 from app.models import utcnow
 from app.routers import (
     auth,
@@ -76,7 +81,12 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
     app.state.limiter = rate_limit.limiter
 
     install_exception_handlers(app)
-    install_middleware(app, production=resolved.is_production)
+    app.add_middleware(
+        BodyLimitMiddleware,
+        max_bytes=resolved.max_request_body_bytes,
+        timeout_seconds=resolved.request_body_timeout_seconds,
+    )
+    install_middleware(app)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=resolved.allowed_origins,
@@ -85,6 +95,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
         allow_headers=ALLOWED_HEADERS,
         expose_headers=["X-Request-ID"],
     )
+    app.add_middleware(SecurityHeadersMiddleware, production=resolved.is_production)
 
     for router in (
         health.router,

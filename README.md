@@ -156,8 +156,27 @@ uvicorn --factory app.main:build_app --host 0.0.0.0 --port "${PORT:-8000}" \
 
 - `GET /health` runs `SELECT 1` and returns `{"status": "ok", "database": "ok"}`. Use it as the platform health check.
 - Required: `DATABASE_URL` (Neon `postgresql+asyncpg://…?sslmode=require`; a plain `postgresql://` URL is converted), `JWT_SECRET` (32+ bytes, or startup fails), `ALLOWED_ORIGINS` (the web app's origin, never `*`), `MCP_ALLOWED_HOSTS` (the API's exact public hostname, such as `twiggy-api.onrender.com`; a `host:*` entry only matches Host headers that include a port), `LLM_API_KEY` and `LLM_MODEL`.
-- Set `ENVIRONMENT=production`. This turns off `/docs` and `/openapi.json` and turns on HSTS.
+- Set `ENVIRONMENT=production`. This turns off `/docs`, `/redoc` and `/openapi.json` and turns on HSTS and the API's CSP. Render's own `RENDER=true` variable has the same effect.
+- Client IPs for rate limits: on Render the API reads `CF-Connecting-IP`, which Cloudflare sets itself. Elsewhere it uses the connection address resolved by uvicorn. Set `CLIENT_IP_HEADER` only when your proxy always overwrites that header.
+- Rate limits are held in memory per process. Run one worker, or treat each limit as per worker.
 - Build the frontend with `VITE_API_BASE_URL` set to the API origin (`npm run build`, output in `frontend/dist`). `frontend/vercel.json` sends every path to `index.html`, so group links like `/g/<code>` load directly.
+
+### Security limits
+
+Every value below is an environment variable with a default in `backend/.env.example`.
+
+| Area | Variables |
+| --- | --- |
+| Signup and login, per IP and per account | `RATE_LIMIT_AUTH`, `RATE_LIMIT_LOGIN_ACCOUNT` |
+| Guest tokens, per IP | `RATE_LIMIT_EVAL` |
+| Genie, per IP, per user and for the whole app | `RATE_LIMIT_CHAT`, `RATE_LIMIT_CHAT_USER`, `RATE_LIMIT_CHAT_GLOBAL` |
+| `/mcp`, per IP and per user | `RATE_LIMIT_MCP`, `RATE_LIMIT_MCP_USER` |
+| Signed-in REST calls, per IP and per user | `RATE_LIMIT_API_IP`, `RATE_LIMIT_API_USER` |
+| Request size and upload time | `MAX_REQUEST_BODY_BYTES`, `REQUEST_BODY_TIMEOUT_SECONDS` |
+| Open streams per user | `MAX_CONCURRENT_CHATS_PER_USER`, `MAX_ORDER_STREAMS_PER_USER`, `ORDER_STREAM_MAX_SECONDS` |
+| LLM output, group size, chat history | `LLM_MAX_OUTPUT_TOKENS`, `GROUP_ORDER_MAX_ITEMS`, `CHAT_MESSAGES_MAX` |
+
+The web app's headers, including its Content-Security-Policy, are in `frontend/vercel.json`. If the API moves to another host, update `connect-src` there too.
 
 ### Verification
 

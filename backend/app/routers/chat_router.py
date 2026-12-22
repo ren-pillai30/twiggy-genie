@@ -1,5 +1,7 @@
 import asyncio
+import time
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request
@@ -9,8 +11,8 @@ from app.agent import GenieAgent
 from app.auth import bind_user
 from app.deps import AUTHENTICATED, CurrentUserId, Service
 from app.enums import TERMINAL_STATUSES
-from app.errors import LLMUnavailable
-from app.rate_limit import limit
+from app.errors import LLMUnavailable, RateLimited
+from app.rate_limit import enforce, limit, slot
 from app.schemas import ChatMessageList, ChatRequest, ChatSessionList
 from app.sse import Emit, sse_response
 
@@ -32,26 +34,44 @@ def _agent(request: Request) -> GenieAgent:
     )
 
 
+async def _in_slot(
+    scope: str, user_id: uuid.UUID, maximum: int, emit: Emit, work: Callable[[], Awaitable[None]]
+) -> None:
+    try:
+        with slot(scope, str(user_id), maximum):
+            await work()
+    except RateLimited as exc:
+        await emit("error", {"code": exc.code, "message": exc.message})
+        await emit("done", {})
+
+
 @router.post("/api/chat")
 @limit("chat")
 async def chat(
     request: Request, body: ChatRequest, service: Service, user_id: CurrentUserId
 ) -> StreamingResponse:
     agent = _agent(request)
+    enforce("chat_user", str(user_id))
+    enforce("chat_global", "all")
+    settings = request.app.state.settings
     session = await service.open_chat_session(body.session_id, body.message[:TITLE_CHARS])
     request_id = getattr(request.state, "request_id", None)
 
     async def produce(emit: Emit) -> None:
         await emit("session", {"session_id": str(session.id)})
-        await agent.run_turn(
-            user_id=user_id,
-            session_id=session.id,
-            message=body.message,
-            emit=emit,
-            request_id=request_id,
-        )
 
-    return sse_response(request, produce, request.app.state.settings.sse_ping_seconds)
+        async def turn() -> None:
+            await agent.run_turn(
+                user_id=user_id,
+                session_id=session.id,
+                message=body.message,
+                emit=emit,
+                request_id=request_id,
+            )
+
+        await _in_slot("chat", user_id, settings.max_concurrent_chats_per_user, emit, turn)
+
+    return sse_response(request, produce, settings.sse_ping_seconds)
 
 
 @router.get("/api/chat/sessions", response_model=ChatSessionList)
@@ -74,10 +94,11 @@ async def order_events(
     settings = request.app.state.settings
     services = request.app.state.services
 
-    async def produce(emit: Emit) -> None:
+    async def follow(emit: Emit) -> None:
         bind_user(user_id)
         sent = 0
-        while True:
+        deadline = time.monotonic() + settings.order_stream_max_seconds
+        while time.monotonic() < deadline:
             async with services() as fresh:
                 order = await fresh.track_order(order_id)
             payload: dict[str, Any] = order.model_dump(mode="json")
@@ -89,5 +110,14 @@ async def order_events(
                 await emit("done", {"order_id": str(order_id), "status": order.status.value})
                 return
             await asyncio.sleep(settings.order_events_poll_seconds)
+
+    async def produce(emit: Emit) -> None:
+        await _in_slot(
+            "order_events",
+            user_id,
+            settings.max_order_streams_per_user,
+            emit,
+            lambda: follow(emit),
+        )
 
     return sse_response(request, produce, settings.sse_ping_seconds)

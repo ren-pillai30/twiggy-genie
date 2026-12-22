@@ -42,12 +42,15 @@ def create_engine(settings: Settings) -> AsyncEngine:
         options: dict[str, Any] = {}
         if url.database in (None, "", ":memory:"):
             options["poolclass"] = StaticPool
-        engine = create_async_engine(url, connect_args=connect_args, **options)
+        engine = create_async_engine(
+            url, connect_args=connect_args, hide_parameters=True, **options
+        )
         event.listen(engine.sync_engine, "connect", _enable_sqlite_foreign_keys)
         return engine
     return create_async_engine(
         url,
         connect_args=connect_args,
+        hide_parameters=True,
         pool_pre_ping=True,
         pool_size=settings.db_pool_size,
         max_overflow=settings.db_max_overflow,

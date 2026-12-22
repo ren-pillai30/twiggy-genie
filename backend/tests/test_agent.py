@@ -183,8 +183,8 @@ async def test_non_retryable_error_is_not_retried(app: FastAPI, eval_user: Token
 async def test_turn_timeout_is_enforced_and_persisted(
     app: FastAPI, eval_user: TokenFactory
 ) -> None:
-    llm = FakeLLM(delay=1.0)
-    harness = Harness(app, await _user(eval_user), llm, agent_turn_timeout_seconds=0.05)
+    llm = FakeLLM(delay=30.0)
+    harness = Harness(app, await _user(eval_user), llm, agent_turn_timeout_seconds=1.0)
     events = await harness.turn("slow please")
     assert named(events, "error")[0]["code"] == "AGENT_TIMEOUT"
     assert named(events, "done")

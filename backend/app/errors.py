@@ -36,6 +36,12 @@ class Forbidden(DomainError):
     default_message = "This action is not allowed."
 
 
+class RateLimited(DomainError):
+    code = "RATE_LIMITED"
+    status_code = 429
+    default_message = "Too many requests."
+
+
 class NotFound(DomainError):
     code = "NOT_FOUND"
     status_code = 404
@@ -138,6 +144,12 @@ class GroupOrderClosed(DomainError):
     code = "GROUP_ORDER_CLOSED"
     status_code = 409
     default_message = "This group order is no longer accepting items."
+
+
+class GroupOrderFull(DomainError):
+    code = "GROUP_ORDER_FULL"
+    status_code = 409
+    default_message = "This group order has reached its item limit."
 
 
 class LLMUnavailable(DomainError):

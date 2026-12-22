@@ -1,3 +1,4 @@
+import secrets
 import uuid
 from datetime import UTC, datetime, time
 from decimal import Decimal
@@ -25,6 +26,10 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+def unguessable_id() -> uuid.UUID:
+    return uuid.UUID(bytes=secrets.token_bytes(16), version=4)
 
 
 class UTCDateTime(TypeDecorator[datetime]):
@@ -152,7 +157,7 @@ class OrderConfirmation(Base):
     __tablename__ = "order_confirmations"
     __table_args__ = (Index("ix_order_confirmations_user_created", "user_id", "created_at"),)
 
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=unguessable_id)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     restaurant_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("restaurants.id", ondelete="CASCADE")

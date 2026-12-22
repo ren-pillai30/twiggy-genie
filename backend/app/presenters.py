@@ -70,7 +70,7 @@ def restaurant_summary(
     return RestaurantSummary(
         id=restaurant.external_id,
         name=sanitize_vendor_label(restaurant.name),
-        city=restaurant.city,
+        city=sanitize_vendor_label(restaurant.city),
         area=None if restaurant.area is None else sanitize_vendor_label(restaurant.area),
         cuisines=[sanitize_vendor_label(cuisine) for cuisine in restaurant.cuisines],
         rating=restaurant.rating,
@@ -95,7 +95,7 @@ def menu_dish(dish: Dish, *, safe: bool, reasons: list[str], description: str | 
         price=money(dish.price),
         diet_type=dish.diet_type,
         is_jain=dish.is_jain,
-        allergens=list(dish.allergens),
+        allergens=[sanitize_vendor_label(allergen) for allergen in dish.allergens],
         category=None if dish.category is None else sanitize_vendor_label(dish.category),
         prep_time_min=dish.prep_time_min,
         spice_level=dish.spice_level,

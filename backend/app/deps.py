@@ -6,6 +6,7 @@ from fastapi import Depends, Path, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import rate_limit
 from app.auth import bind_user, decode_access_token
 from app.commerce import CommerceService
 from app.config import Settings
@@ -38,10 +39,12 @@ async def authenticate(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     settings: Annotated[Settings, Depends(get_settings_dep)],
 ) -> uuid.UUID:
+    rate_limit.enforce("api_ip", rate_limit.client_ip(request))
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise AuthenticationFailed("Authentication required.")
     user_id = decode_access_token(credentials.credentials, settings)
     request.state.user_id = str(user_id)
+    rate_limit.enforce("api_user", str(user_id))
     bind_user(user_id)
     return user_id
 

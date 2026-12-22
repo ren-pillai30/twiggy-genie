@@ -28,6 +28,7 @@ from app.errors import (
     DishUnavailable,
     EmailTaken,
     GroupOrderClosed,
+    GroupOrderFull,
     IdempotencyConflict,
     NotFound,
     OrderNotCancellable,
@@ -885,6 +886,8 @@ class CommerceService:
         group = await self._group(GroupOrder.share_code == share_code)
         if group.status != GroupOrderStatus.OPEN.value:
             raise GroupOrderClosed()
+        if len(group.items) >= self.settings.group_order_max_items:
+            raise GroupOrderFull()
         dish = await self._dish_by_ref(request.dish_id, restaurant_id=group.restaurant_id)
         if not dish.is_available:
             raise DishUnavailable(details={"dish": sanitize_vendor_label(dish.name)})
@@ -933,7 +936,9 @@ class CommerceService:
         self._ensure_open(restaurant, now)
         for dish_id, quantity in quantities.items():
             if quantity > MAX_QUANTITY:
-                raise QuantityLimitExceeded(details={"dish": dishes[dish_id].name})
+                raise QuantityLimitExceeded(
+                    details={"dish": sanitize_vendor_label(dishes[dish_id].name)}
+                )
             self._check_dish(user, dishes[dish_id])
         await self.session.execute(delete(CartItem).where(CartItem.user_id == user.id))
         self.session.add_all(
@@ -1063,7 +1068,8 @@ class CommerceService:
                 ChatMessage.session_id == chat.id,
                 ChatMessage.role.in_([ChatRole.USER.value, ChatRole.ASSISTANT.value]),
             )
-            .order_by(ChatMessage.created_at, ChatMessage.id)
+            .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+            .limit(self.settings.chat_messages_max)
         )
         return ChatMessageList(
             session_id=chat.id,
@@ -1074,7 +1080,7 @@ class CommerceService:
                     content=row.content,
                     created_at=row.created_at,
                 )
-                for row in rows
+                for row in reversed(rows.all())
             ],
         )
 

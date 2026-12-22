@@ -1,4 +1,4 @@
-import { apiUrl, buildInit, toApiError, type RequestOptions } from './client'
+import { apiUrl, buildInit, noteUnauthorized, toApiError, type RequestOptions } from './client'
 
 export interface RawSseEvent {
   event: string
@@ -60,6 +60,7 @@ export async function streamSse(
 ): Promise<void> {
   const response = await fetch(apiUrl(path), buildInit(options, 'text/event-stream'))
   if (!response.ok) {
+    noteUnauthorized(response, options)
     throw await toApiError(response)
   }
   if (!response.body) {

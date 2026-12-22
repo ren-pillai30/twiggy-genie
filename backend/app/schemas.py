@@ -11,6 +11,7 @@ from pydantic import (
     PlainSerializer,
     StringConstraints,
     field_validator,
+    model_validator,
 )
 
 from app.enums import ChatRole, Diet, GroupOrderStatus, OrderStatus
@@ -53,7 +54,24 @@ DishRef = Annotated[
 SpiceLevel = Annotated[int, Field(ge=0, le=5)]
 
 
-class StrictModel(BaseModel):
+def _contains_nul(value: Any) -> bool:
+    if isinstance(value, str):
+        return "\x00" in value
+    if isinstance(value, dict):
+        return any(_contains_nul(item) for item in value.values())
+    return isinstance(value, list | tuple) and any(_contains_nul(item) for item in value)
+
+
+class InputModel(BaseModel):
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_nul(cls, value: Any) -> Any:
+        if _contains_nul(value):
+            raise ValueError("null characters are not allowed")
+        return value
+
+
+class StrictModel(InputModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
@@ -80,7 +98,7 @@ class LoginRequest(StrictModel):
     password: Annotated[str, Field(min_length=1, max_length=BCRYPT_MAX_BYTES * 4)]
 
 
-class EvalTokenRequest(BaseModel):
+class EvalTokenRequest(InputModel):
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
     diet: Diet

@@ -209,11 +209,12 @@ def ensure_dish_allowed(
         allergens=allergens,
         name=name,
     )
+    label = sanitize_vendor_label(name)
     if not verdict.diet_ok:
-        raise DietViolation(details={"dish": name, "diet_type": diet_type, "is_jain": is_jain})
+        raise DietViolation(details={"dish": label, "diet_type": diet_type, "is_jain": is_jain})
     if verdict.allergen_conflicts:
         raise AllergenViolation(
-            details={"dish": name, "allergens": list(verdict.allergen_conflicts)}
+            details={"dish": label, "allergens": list(verdict.allergen_conflicts)}
         )
 
 

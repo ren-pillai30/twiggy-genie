@@ -25,7 +25,7 @@ flowchart LR
     end
 
     subgraph Edge["API edge — FastAPI"]
-        MW["Security headers · CORS allowlist<br/>rate limits · request_id · error masking"]
+        MW["Security headers · CORS allowlist<br/>body size limit · rate limits · request_id · error masking"]
         Auth["JWT HS256 verify<br/>user_id → ContextVar / scope state"]
         REST["REST routers"]
         MCP["/mcp gateway<br/>(Bearer, 401 + WWW-Authenticate)"]

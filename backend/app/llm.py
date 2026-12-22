@@ -144,6 +144,7 @@ class GeminiClient:
             raise LLMError("The language model is not configured.", status=503)
         self.model = settings.llm_model
         self.temperature = settings.llm_temperature
+        self.max_output_tokens = settings.llm_max_output_tokens
         self.client = genai.Client(
             api_key=settings.llm_api_key.get_secret_value(),
             http_options=types.HttpOptions(timeout=int(settings.llm_timeout_seconds * 1000)),
@@ -160,6 +161,7 @@ class GeminiClient:
         config = types.GenerateContentConfig(
             system_instruction=system,
             temperature=self.temperature,
+            max_output_tokens=self.max_output_tokens,
             tools=[types.Tool(function_declarations=function_declarations(tools))]
             if tools
             else None,

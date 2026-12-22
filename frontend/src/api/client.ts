@@ -48,6 +48,18 @@ export function buildInit(options: RequestOptions, accept: string): RequestInit 
   return init
 }
 
+let onUnauthorized: (() => void) | null = null
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  onUnauthorized = handler
+}
+
+export function noteUnauthorized(response: Response, options: RequestOptions): void {
+  if (response.status === 401 && options.token) {
+    onUnauthorized?.()
+  }
+}
+
 export async function toApiError(response: Response): Promise<ApiError> {
   let payload: unknown = null
   try {
@@ -68,6 +80,7 @@ export async function toApiError(response: Response): Promise<ApiError> {
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const response = await fetch(apiUrl(path), buildInit(options, 'application/json'))
   if (!response.ok) {
+    noteUnauthorized(response, options)
     throw await toApiError(response)
   }
   let payload: unknown

@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import re
 import time
@@ -8,7 +9,9 @@ from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
+from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.errors import DomainError
 from app.logging_config import request_id_var
@@ -21,8 +24,13 @@ SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 }
-HSTS_VALUE = "max-age=63072000; includeSubDomains"
+PRODUCTION_HEADERS = {
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "Content-Security-Policy": "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+}
+UNCACHED_PREFIXES = ("/api/", "/mcp")
 
 
 def _request_id(request: Request) -> str:
@@ -37,7 +45,87 @@ def _error(request: Request, status: int, payload: dict[str, object]) -> JSONRes
     )
 
 
-def install_middleware(app: FastAPI, *, production: bool) -> None:
+def _internal_error(request: Request, exc: Exception) -> JSONResponse:
+    logger.error("unhandled_error", exc_info=exc)
+    return _error(
+        request,
+        500,
+        {"ok": False, "code": "INTERNAL_ERROR", "message": "Internal server error."},
+    )
+
+
+class SecurityHeadersMiddleware:
+    def __init__(self, app: ASGIApp, *, production: bool) -> None:
+        self.app = app
+        self.headers = {**SECURITY_HEADERS, **(PRODUCTION_HEADERS if production else {})}
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_secured(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for name, value in self.headers.items():
+                    headers.setdefault(name, value)
+                if scope["path"].startswith(UNCACHED_PREFIXES):
+                    headers.setdefault("Cache-Control", "no-store")
+            await send(message)
+
+        await self.app(scope, receive, send_secured)
+
+
+class BodyLimitMiddleware:
+    def __init__(self, app: ASGIApp, *, max_bytes: int, timeout_seconds: float) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+        self.timeout_seconds = timeout_seconds
+
+    async def _read(self, request: Request, receive: Receive) -> Message | None:
+        declared = request.headers.get("content-length", "")
+        if declared.isdecimal() and int(declared) > self.max_bytes:
+            return None
+        body = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] != "http.request":
+                return message
+            body += message.get("body", b"")
+            if len(body) > self.max_bytes:
+                return None
+            if not message.get("more_body", False):
+                return {"type": "http.request", "body": bytes(body), "more_body": False}
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope)
+        try:
+            async with asyncio.timeout(self.timeout_seconds):
+                buffered = await self._read(request, receive)
+        except TimeoutError:
+            payload = {"ok": False, "code": "REQUEST_TIMEOUT", "message": "The upload timed out."}
+            await _error(request, 408, payload)(scope, receive, send)
+            return
+        if buffered is None:
+            payload = {
+                "ok": False,
+                "code": "PAYLOAD_TOO_LARGE",
+                "message": "The request body is too large.",
+            }
+            await _error(request, 413, payload)(scope, receive, send)
+            return
+        pending: list[Message] = [buffered]
+
+        async def replay() -> Message:
+            return pending.pop() if pending else await receive()
+
+        await self.app(scope, replay, send)
+
+
+def install_middleware(app: FastAPI) -> None:
     @app.middleware("http")
     async def request_context(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
@@ -49,13 +137,11 @@ def install_middleware(app: FastAPI, *, production: bool) -> None:
         started = time.perf_counter()
         try:
             response = await call_next(request)
+        except Exception as exc:
+            response = _internal_error(request, exc)
         finally:
             request_id_var.reset(token)
         response.headers["X-Request-ID"] = rid
-        for header, value in SECURITY_HEADERS.items():
-            response.headers.setdefault(header, value)
-        if production:
-            response.headers.setdefault("Strict-Transport-Security", HSTS_VALUE)
         logger.info(
             "request",
             extra={
@@ -106,9 +192,4 @@ def install_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception) -> JSONResponse:
-        logger.error("unhandled_error", exc_info=exc)
-        return _error(
-            request,
-            500,
-            {"ok": False, "code": "INTERNAL_ERROR", "message": "Internal server error."},
-        )
+        return _internal_error(request, exc)

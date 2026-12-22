@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ApiError } from '../api/client'
+import { ApiError, setUnauthorizedHandler } from '../api/client'
 import { api } from '../api/endpoints'
 import type { UserOut } from '../api/types'
 import { AuthContext, type AuthValue } from './context'
@@ -17,6 +17,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(null)
     setUser(null)
   }, [])
+
+  useEffect(() => {
+    setUnauthorizedHandler(logout)
+    return () => setUnauthorizedHandler(null)
+  }, [logout])
 
   const adopt = useCallback(async (next: string) => {
     const profile = await api.me(next)
