@@ -71,6 +71,7 @@ class User(Base):
     diet: Mapped[str] = mapped_column(String(16))
     allergens: Mapped[list[str]] = mapped_column(default=list)
     city: Mapped[str | None] = mapped_column(String(80))
+    address: Mapped[str | None] = mapped_column(String(300))
     budget: Mapped[Decimal | None]
     lat: Mapped[float | None] = mapped_column(Float)
     lng: Mapped[float | None] = mapped_column(Float)
@@ -162,6 +163,7 @@ class OrderConfirmation(Base):
     total_amount: Mapped[Decimal]
     eta_minutes: Mapped[int] = mapped_column(Integer)
     requires_high_value_ack: Mapped[bool] = mapped_column(Boolean)
+    delivery_address: Mapped[str | None] = mapped_column(String(300))
     expires_at: Mapped[datetime]
     consumed: Mapped[bool] = mapped_column(Boolean, default=False)
     consumed_at: Mapped[datetime | None]
@@ -188,6 +190,7 @@ class Order(Base):
     subtotal: Mapped[Decimal]
     total_amount: Mapped[Decimal]
     eta_minutes: Mapped[int] = mapped_column(Integer)
+    delivery_address: Mapped[str | None] = mapped_column(String(300))
     high_value_acknowledged: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[str] = mapped_column(String(24))
     status_history: Mapped[list[dict[str, Any]]]

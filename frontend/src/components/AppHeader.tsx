@@ -68,12 +68,12 @@ export function AppHeader({ user, cartCount, onLogout }: AppHeaderProps) {
             <Icon path={ICONS.globe} />
             <span className="hidden xl:inline">{language === 'en' ? 'Hinglish' : 'English'}</span>
           </button>
-          <span className="hidden items-center gap-2 whitespace-nowrap px-2.5 py-2 text-[15px] font-semibold text-ink xl:flex">
+          <NavLink to="/profile" className={navClass} aria-label={strings.profile}>
             <Icon path={ICONS.user} />
-            <span className="max-w-[120px] truncate">
-              {user && !user.is_eval && user.name ? user.name : strings.guest}
+            <span className="hidden max-w-[120px] truncate xl:inline">
+              {user && !user.is_eval && user.name ? user.name : strings.profile}
             </span>
-          </span>
+          </NavLink>
           <button
             type="button"
             onClick={onLogout}

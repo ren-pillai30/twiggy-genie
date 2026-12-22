@@ -61,6 +61,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login: async (email, password) => adopt((await api.login(email, password)).token),
       signup: async (input) => adopt((await api.signup(input)).token),
       continueAsGuest: async (preferences) => adopt((await api.guestToken(preferences)).token),
+      updateProfile: async (input) => {
+        if (token) {
+          setUser(await api.updateProfile(token, input))
+        }
+      },
     }),
     [token, user, loading, logout, adopt],
   )

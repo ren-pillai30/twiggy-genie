@@ -10,6 +10,7 @@ from app.auth import bind_user
 from app.commerce import Clock
 from app.config import Settings
 from app.enums import ChatRole
+from app.guardrails import is_explicit_confirmation
 from app.llm import LLMClient, LLMError, LLMMessage, TextDelta, ToolCall, Usage
 from app.prompts import SYSTEM_PROMPT, dynamic_context
 from app.schemas import ChatHistoryItem, ToolResult
@@ -33,6 +34,7 @@ class WeatherProvider(Protocol):
 @dataclass
 class TurnState:
     pending_in: str | None
+    user_confirmed: bool = False
     tool_calls: int = 0
     previewed: str | None = None
     placed: bool = False
@@ -156,6 +158,12 @@ class GenieAgent:
                 "CONFIRMATION_NOT_PENDING",
                 "No preview is awaiting confirmation. Call preview_order and show it first.",
             )
+        if not state.user_confirmed:
+            return failure(
+                "CONFIRMATION_NOT_EXPLICIT",
+                "The user's latest message is not an explicit confirmation. Show the preview "
+                "again and ask them to reply yes before placing the order.",
+            )
         if str(call.args.get("confirmation_id")) != state.pending_in:
             return failure(
                 "CONFIRMATION_MISMATCH",
@@ -258,7 +266,7 @@ class GenieAgent:
             await emit("done", {"session_id": str(session_id), "tool_calls": 0})
             return
         history, pending = await self._history(session_id)
-        state = TurnState(pending_in=pending)
+        state = TurnState(pending_in=pending, user_confirmed=is_explicit_confirmation(text))
         try:
             async with asyncio.timeout(self.settings.agent_turn_timeout_seconds):
                 context = await self._context(pending)

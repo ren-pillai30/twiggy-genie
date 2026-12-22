@@ -85,6 +85,7 @@ from app.schemas import (
     OrderOut,
     PlaceOrderRequest,
     PreviewOrderResponse,
+    ProfileUpdateRequest,
     PublicGroupDish,
     PublicGroupMenu,
     PublicGroupOrderOut,
@@ -182,6 +183,7 @@ class CommerceService:
         diet: Diet,
         allergens: Sequence[str],
         city: str | None,
+        address: str | None,
         budget: Decimal | None,
         is_eval: bool,
     ) -> User:
@@ -194,6 +196,7 @@ class CommerceService:
             diet=diet.value,
             allergens=normalize_allergens(allergens),
             city=normalized_city,
+            address=address,
             budget=budget,
             lat=lat,
             lng=lng,
@@ -221,6 +224,7 @@ class CommerceService:
             diet=request.diet,
             allergens=request.allergens,
             city=request.city,
+            address=request.address,
             budget=request.budget,
             is_eval=False,
         )
@@ -250,13 +254,34 @@ class CommerceService:
             diet=request.diet,
             allergens=request.allergens,
             city=request.city,
+            address=request.address,
             budget=request.budget,
             is_eval=True,
         )
         return EvalTokenResponse(token=self._token(user.id))
 
     async def me(self) -> UserOut:
+        return self._profile(await self._user())
+
+    async def update_profile(self, request: ProfileUpdateRequest) -> UserOut:
         user = await self._user()
+        changes = request.model_dump(exclude_unset=True)
+        for key, value in changes.items():
+            if value is None and key in {"diet", "allergens"}:
+                continue
+            if key == "diet":
+                user.diet = Diet(value).value
+            elif key == "allergens":
+                user.allergens = normalize_allergens(value)
+            elif key == "city":
+                user.city = self._canonical_city(value)
+                user.lat, user.lng = await self._city_centroid(user.city)
+            else:
+                setattr(user, key, value)
+        await self.session.commit()
+        return self._profile(user)
+
+    def _profile(self, user: User) -> UserOut:
         return UserOut(
             id=user.id,
             email=user.email,
@@ -264,6 +289,7 @@ class CommerceService:
             diet=Diet(user.diet),
             allergens=list(user.allergens),
             city=self._canonical_city(user.city),
+            address=user.address,
             budget=None if user.budget is None else presenters.money(user.budget),
             is_eval=user.is_eval,
         )
@@ -376,6 +402,8 @@ class CommerceService:
         ]
         if request.open_now:
             summaries = [summary for summary in summaries if summary.is_open_now]
+        if request.max_eta_minutes is not None:
+            summaries = [s for s in summaries if s.eta_minutes <= request.max_eta_minutes]
         summaries.sort(key=lambda item: (not item.is_open_now, -item.rating, item.eta_minutes))
         limited = summaries[: request.limit or self.settings.search_default_limit]
         return SearchRestaurantsResponse(
@@ -603,6 +631,7 @@ class CommerceService:
             total_amount=total,
             eta_minutes=eta,
             requires_high_value_ack=high_value,
+            delivery_address=user.address,
             expires_at=now + timedelta(seconds=self.settings.confirmation_ttl_seconds),
             consumed=False,
         )
@@ -623,6 +652,7 @@ class CommerceService:
             subtotal=total,
             total_amount=total,
             eta_minutes=eta,
+            delivery_address=user.address,
             requires_high_value_ack=high_value,
             warning=warning,
         )
@@ -679,6 +709,7 @@ class CommerceService:
             subtotal=total,
             total_amount=total,
             eta_minutes=confirmation.eta_minutes,
+            delivery_address=confirmation.delivery_address,
             high_value_acknowledged=request.confirm_high_value,
             status=OrderStatus.PLACED.value,
             status_history=[status_event(OrderStatus.PLACED, now)],
@@ -927,6 +958,7 @@ class CommerceService:
             diet=Diet(user.diet),
             allergens=list(user.allergens),
             city=self._canonical_city(user.city),
+            address=user.address,
             budget=None if user.budget is None else presenters.money(user.budget),
             lat=user.lat,
             lng=user.lng,

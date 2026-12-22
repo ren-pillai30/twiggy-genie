@@ -96,6 +96,17 @@ _INJECTION_PHRASES = re.compile(
     r"|\b(?:set|change|update)\s+the\s+delivery\s+address\b",
     re.IGNORECASE,
 )
+_AFFIRMATION = re.compile(
+    r"\b(?:yes|yeah|yep|yup|sure|ok|okay|confirm(?:ed)?|go\s+ahead|proceed|place\s+(?:it|the"
+    r"\s+order|my\s+order)|do\s+it|haan|han|ha|ji|theek\s+hai|thik\s+hai|kar\s+do|karo|"
+    r"done|absolutely|please\s+do)\b",
+    re.IGNORECASE,
+)
+_HESITATION = re.compile(
+    r"\b(?:no|nope|nah|nahi|nahin|mat|not|don'?t|do\s+not|wait|hold|cancel|stop|change|"
+    r"remove|swap|replace|instead|but|actually|later|ruko|ruk)\b",
+    re.IGNORECASE,
+)
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+|\n+")
 _WHITESPACE = re.compile(r"\s+")
 REDACTION = "[removed]"
@@ -235,6 +246,11 @@ def ensure_high_value_ack(total_amount: Decimal, threshold: int, confirmed: bool
         raise HighValueAckRequired(
             details={"total_amount": float(total_amount), "threshold": threshold}
         )
+
+
+def is_explicit_confirmation(message: str) -> bool:
+    text = " ".join(message.split())
+    return bool(_AFFIRMATION.search(text)) and not _HESITATION.search(text)
 
 
 def _strip_controls(text: str) -> str:

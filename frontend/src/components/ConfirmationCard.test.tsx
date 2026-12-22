@@ -17,6 +17,7 @@ function preview(total: number, highValue: boolean): PreviewOrderResponse {
     subtotal: total,
     total_amount: total,
     eta_minutes: 35,
+    delivery_address: '12 MG Road',
     requires_high_value_ack: highValue,
     warning: highValue ? 'High value' : null,
   }
@@ -36,6 +37,7 @@ describe('ConfirmationCard', () => {
   it('shows itemized total and ETA and confirms normal orders directly', async () => {
     const onConfirm = renderCard(preview(500, false))
     expect(screen.getByText('Feast')).toBeTruthy()
+    expect(screen.getByText('12 MG Road')).toBeTruthy()
     expect(screen.getByText(/35/)).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Place order' }))

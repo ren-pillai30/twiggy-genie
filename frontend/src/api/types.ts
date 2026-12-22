@@ -15,6 +15,7 @@ export interface UserOut {
   diet: Diet
   allergens: string[]
   city: string | null
+  address: string | null
   budget: number | null
   is_eval: boolean
 }
@@ -58,6 +59,7 @@ export interface PreviewOrderResponse {
   subtotal: number
   total_amount: number
   eta_minutes: number
+  delivery_address: string | null
   requires_high_value_ack: boolean
   warning: string | null
 }
@@ -79,6 +81,7 @@ export interface OrderOut {
   placed_at: string
   eta_minutes: number
   estimated_delivery_at: string
+  delivery_address: string | null
   can_cancel: boolean
 }
 

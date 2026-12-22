@@ -9,8 +9,11 @@ export interface AuthValue {
   login: (email: string, password: string) => Promise<void>
   signup: (input: SignupInput) => Promise<void>
   continueAsGuest: (preferences: Preferences) => Promise<void>
+  updateProfile: (input: ProfileInput) => Promise<void>
   logout: () => void
 }
+
+export type ProfileInput = Preferences & { name: string | null }
 
 export const AuthContext = createContext<AuthValue | null>(null)
 

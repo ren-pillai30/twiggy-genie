@@ -51,7 +51,8 @@ SYSTEM_PROMPT = "\n".join(
         "requires_high_value_ack is true, clearly warn that the total is above the high-value "
         "threshold shown in the context.",
         "- Then stop and wait. Never call place_order in the same turn as preview_order.",
-        "- Call place_order only in a later turn, after the user explicitly confirms, using the "
+        "- Call place_order only in a later turn, after the user explicitly confirms (a clear "
+        "yes / haan with no change requested; place_order is rejected otherwise), using the "
         "pending confirmation_id from the context. Pass confirm_high_value=true only if the user "
         "explicitly accepted the high-value total.",
         "- After placing, share the order id, status and ETA.",
@@ -107,6 +108,8 @@ def dynamic_context(
         + (weather.describe() if weather else "unavailable"),
         f"- Diet: {profile.diet.value}; allergens: {', '.join(profile.allergens) or 'none'}",
         f"- Budget: {'₹' + str(profile.budget) if profile.budget is not None else 'not set'}",
+        "- Delivery address (from the user's profile, the only address used): "
+        + (json.dumps(profile.address, ensure_ascii=False) if profile.address else "not set"),
         f"- High-value threshold: ₹{high_value_threshold:,}",
         "- Past favourites (quoted vendor data): "
         + (", ".join(_vendor(dish) for dish in past_dishes) or "none yet"),

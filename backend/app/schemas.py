@@ -27,6 +27,7 @@ T = TypeVar("T")
 
 Money = Annotated[Decimal, PlainSerializer(float, return_type=float, when_used="json")]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+Address = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 AllergenTerm = Annotated[
     str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=40)
 ]
@@ -63,6 +64,7 @@ class SignupRequest(StrictModel):
     diet: Diet = Diet.NONVEG
     allergens: AllergenList = Field(default_factory=list)
     city: ShortText | None = None
+    address: Address | None = None
     budget: Budget | None = None
 
     @field_validator("password")
@@ -84,6 +86,16 @@ class EvalTokenRequest(BaseModel):
     diet: Diet
     allergens: AllergenList = Field(default_factory=list)
     city: ShortText | None = None
+    address: Address | None = None
+    budget: Budget | None = None
+
+
+class ProfileUpdateRequest(StrictModel):
+    name: Annotated[str, StringConstraints(min_length=1, max_length=100)] | None = None
+    diet: Diet | None = None
+    allergens: AllergenList | None = None
+    city: ShortText | None = None
+    address: Address | None = None
     budget: Budget | None = None
 
 
@@ -104,6 +116,7 @@ class UserOut(BaseModel):
     diet: Diet
     allergens: list[str]
     city: str | None
+    address: str | None
     budget: Money | None
     is_eval: bool
 
@@ -117,6 +130,7 @@ class SearchRestaurantsRequest(StrictModel):
     max_price: Budget | None = None
     min_rating: Annotated[float, Field(ge=0, le=5)] | None = None
     min_spice_level: SpiceLevel | None = None
+    max_eta_minutes: Annotated[int, Field(ge=1, le=240)] | None = None
     open_now: bool = False
     limit: Annotated[int, Field(ge=1, le=50)] | None = None
 
@@ -213,6 +227,7 @@ class PreviewOrderResponse(BaseModel):
     subtotal: Money
     total_amount: Money
     eta_minutes: int
+    delivery_address: str | None
     requires_high_value_ack: bool
     warning: str | None
 
@@ -239,6 +254,7 @@ class OrderOut(BaseModel):
     placed_at: datetime
     eta_minutes: int
     estimated_delivery_at: datetime
+    delivery_address: str | None
     can_cancel: bool
 
 
@@ -333,6 +349,7 @@ class AgentProfile(BaseModel):
     diet: Diet
     allergens: list[str]
     city: str | None
+    address: str | None
     budget: Money | None
     lat: float | None
     lng: float | None

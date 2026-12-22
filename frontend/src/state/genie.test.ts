@@ -23,6 +23,7 @@ const preview: PreviewOrderResponse = {
   subtotal: 500,
   total_amount: 500,
   eta_minutes: 30,
+  delivery_address: null,
   requires_high_value_ack: false,
   warning: null,
 }

@@ -45,6 +45,12 @@ export function ConfirmationCard({ preview, onConfirm, onDismiss }: Confirmation
         ))}
       </ul>
       <dl className="space-y-1.5 border-t border-line px-4 py-3 text-sm">
+        <div className="flex justify-between gap-4">
+          <dt className="shrink-0 text-muted">{strings.deliverTo}</dt>
+          <dd className="break-words text-right font-semibold text-ink-strong">
+            {preview.delivery_address ?? strings.noAddress}
+          </dd>
+        </div>
         <div className="flex justify-between">
           <dt className="text-muted">{strings.eta}</dt>
           <dd className="font-bold text-ink-strong tabular-nums">

@@ -35,6 +35,7 @@ export interface Preferences {
   diet: Diet
   allergens: string[]
   city: string | null
+  address: string | null
   budget: number | null
 }
 
@@ -51,6 +52,7 @@ export interface RestaurantQuery {
   minRating: number | null
   maxPrice: number | null
   openNow: boolean
+  maxEta: number | null
   limit: number
 }
 
@@ -71,6 +73,9 @@ function restaurantSearchPath(input: RestaurantQuery): string {
   }
   if (input.maxPrice !== null) {
     params.set('max_price', String(input.maxPrice))
+  }
+  if (input.maxEta !== null) {
+    params.set('max_eta_minutes', String(input.maxEta))
   }
   return `/api/restaurants?${params.toString()}`
 }
@@ -101,6 +106,9 @@ function preferenceBody(input: Preferences): Record<string, unknown> {
   if (input.city) {
     body['city'] = input.city
   }
+  if (input.address?.trim()) {
+    body['address'] = input.address.trim()
+  }
   if (input.budget !== null) {
     body['budget'] = input.budget
   }
@@ -123,6 +131,19 @@ export const api = {
   guestToken: (input: Preferences) =>
     request<EvalTokenResponse>('/api/eval/token', { method: 'POST', body: preferenceBody(input) }),
   me: (token: string) => request<UserOut>('/api/auth/me', { token }),
+  updateProfile: (token: string, input: Preferences & { name: string | null }) =>
+    request<UserOut>('/api/auth/me', {
+      method: 'PATCH',
+      token,
+      body: {
+        name: input.name?.trim() || null,
+        diet: input.diet,
+        allergens: input.allergens,
+        city: input.city?.trim() || null,
+        address: input.address?.trim() || null,
+        budget: input.budget,
+      },
+    }),
   searchRestaurants: (token: string, input: RestaurantQuery, signal?: AbortSignal) =>
     request<SearchRestaurantsResponse>(restaurantSearchPath(input), { token, ...(signal ? { signal } : {}) }).then(
       (payload) => expectList(payload, 'restaurants'),

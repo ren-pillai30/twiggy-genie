@@ -121,6 +121,7 @@ def order_out(order: Order, *, restaurant_ref: str, can_cancel: bool) -> OrderOu
         placed_at=order.placed_at,
         eta_minutes=order.eta_minutes,
         estimated_delivery_at=order.placed_at + timedelta(minutes=order.eta_minutes),
+        delivery_address=order.delivery_address,
         can_cancel=can_cancel,
     )
 

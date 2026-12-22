@@ -25,6 +25,7 @@ export interface GenieControls {
   confirmOrder: (preview: PreviewOrderResponse, highValueAccepted: boolean, key: string) => Promise<void>
   setOrder: (order: OrderOut) => void
   report: (error: unknown) => void
+  announce: (text: string) => void
 }
 
 function describe(error: unknown): string {
@@ -48,6 +49,10 @@ export function useGenie(token: string): GenieControls {
 
   const report = useCallback((error: unknown) => {
     dispatch({ type: 'notice', id: crypto.randomUUID(), text: describe(error), tone: 'error' })
+  }, [])
+
+  const announce = useCallback((text: string) => {
+    dispatch({ type: 'notice', id: crypto.randomUUID(), text, tone: 'normal' })
   }, [])
 
   const refreshCart = useCallback(async () => {
@@ -134,5 +139,6 @@ export function useGenie(token: string): GenieControls {
     confirmOrder,
     setOrder: (order) => dispatch({ type: 'order_set', order }),
     report,
+    announce,
   }
 }

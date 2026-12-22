@@ -17,6 +17,7 @@ const BUDGET_CAP = 300
 const SEARCH_DEBOUNCE_MS = 300
 const SKELETONS = 8
 const RESULT_LIMIT = 50
+const FAST_ETA = 30
 const STAGGER_MS = 20
 const STAGGER_STEPS = 5
 
@@ -30,6 +31,7 @@ interface Filters {
   openNow: boolean
   topRated: boolean
   budget: boolean
+  fast: boolean
   diet: Diet | null
   allergens: string[]
 }
@@ -47,7 +49,14 @@ function openingTimes(restaurants: RestaurantSummary[]): string[] {
   return [...times].sort()
 }
 
-const INITIAL_FILTERS: Filters = { openNow: false, topRated: false, budget: false, diet: null, allergens: [] }
+const INITIAL_FILTERS: Filters = {
+  openNow: false,
+  topRated: false,
+  budget: false,
+  fast: false,
+  diet: null,
+  allergens: [],
+}
 
 function toQuery(query: string, filters: Filters): RestaurantQuery {
   return {
@@ -57,6 +66,7 @@ function toQuery(query: string, filters: Filters): RestaurantQuery {
     minRating: filters.topRated ? TOP_RATED : null,
     maxPrice: filters.budget ? BUDGET_CAP : null,
     openNow: filters.openNow,
+    maxEta: filters.fast ? FAST_ETA : null,
     limit: RESULT_LIMIT,
   }
 }
@@ -122,7 +132,7 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
 
   const strictDiet = user?.diet === 'veg' || user?.diet === 'jain'
   const extraAllergens = ALLERGEN_FILTERS.filter((item) => !user?.allergens.includes(item))
-  const toggle = (key: 'openNow' | 'topRated' | 'budget') => setFilters((current) => ({ ...current, [key]: !current[key] }))
+  const toggle = (key: 'openNow' | 'topRated' | 'budget' | 'fast') => setFilters((current) => ({ ...current, [key]: !current[key] }))
   const toggleDiet = (diet: Diet) =>
     setFilters((current) => ({ ...current, diet: current.diet === diet ? null : diet }))
   const toggleAllergen = (allergen: string) =>
@@ -176,6 +186,9 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
         </label>
         <Chip active={filters.openNow} onClick={() => toggle('openNow')}>
           {strings.openNow}
+        </Chip>
+        <Chip active={filters.fast} onClick={() => toggle('fast')}>
+          {strings.fastDelivery}
         </Chip>
         <Chip active={filters.topRated} onClick={() => toggle('topRated')}>
           {strings.topRated}

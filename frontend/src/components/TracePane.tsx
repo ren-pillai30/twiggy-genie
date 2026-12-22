@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { api } from '../api/endpoints'
 import type { OrderOut, OrderStatus, TokenUsage } from '../api/types'
 import { clock, compactJson, rupees, statusLabel } from '../format'
@@ -40,9 +41,21 @@ function TraceRow({ entry }: { entry: TraceEntry }) {
   )
 }
 
-export function OrderTracker({ token, initial }: { token: string; initial: OrderOut }) {
+export type StatusListener = (order: OrderOut) => void
+
+interface TrackerProps {
+  token: string
+  initial: OrderOut
+  onStatus?: StatusListener | undefined
+}
+
+export function OrderTracker({ token, initial, onStatus }: TrackerProps) {
   const { strings } = useLanguage()
   const { order: current, live } = useOrderEvents(token, initial)
+
+  useEffect(() => {
+    onStatus?.(current)
+  }, [current, onStatus])
   const reached = new Map(current.status_history.map((event) => [event.status, event.at]))
   const steps: OrderStatus[] =
     current.status === 'CANCELLED' ? [...FLOW.filter((step) => reached.has(step)), 'CANCELLED'] : FLOW
@@ -99,14 +112,22 @@ export function OrderTracker({ token, initial }: { token: string; initial: Order
   )
 }
 
-export function OrderCard({ token, order }: { token: string; order: OrderOut | null }) {
+export function OrderCard({
+  token,
+  order,
+  onStatus,
+}: {
+  token: string
+  order: OrderOut | null
+  onStatus?: StatusListener | undefined
+}) {
   const { strings } = useLanguage()
   return (
     <section className="rounded-2xl border border-line bg-canvas p-5 shadow-[var(--shadow-card)]" aria-label={strings.tracker}>
       <SectionTitle title={strings.tracker} />
       <div className="mt-4">
         {order ? (
-          <OrderTracker key={order.order_id} token={token} initial={order} />
+          <OrderTracker key={order.order_id} token={token} initial={order} onStatus={onStatus} />
         ) : (
           <p className="text-sm text-muted">{strings.trackerEmpty}</p>
         )}
@@ -120,13 +141,14 @@ interface TracePaneProps {
   trace: TraceEntry[]
   order: OrderOut | null
   usage: TokenUsage
+  onStatus?: StatusListener | undefined
 }
 
-export function TracePane({ token, trace, order, usage }: TracePaneProps) {
+export function TracePane({ token, trace, order, usage, onStatus }: TracePaneProps) {
   const { strings } = useLanguage()
   return (
     <div className="space-y-6">
-      <OrderCard token={token} order={order} />
+      <OrderCard token={token} order={order} onStatus={onStatus} />
       <section className="rounded-2xl border border-line bg-canvas p-5 shadow-[var(--shadow-card)]" aria-label={strings.trace}>
         <SectionTitle
           title={strings.toolTrace}
