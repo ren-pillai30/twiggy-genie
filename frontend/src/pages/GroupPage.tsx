@@ -5,6 +5,7 @@ import { api } from '../api/endpoints'
 import type { PublicGroupMenu, PublicGroupOrder } from '../api/types'
 import { BouncingDotsLoader } from '../components/BouncingDotsLoader'
 import { DishRow } from '../components/DishRow'
+import { SplitBill } from '../components/SplitBill'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { Button, Field, Label, Notice, inputClass } from '../components/ui'
 import { Wordmark } from '../components/Wordmark'
@@ -130,6 +131,9 @@ export function GroupPage() {
                 <span>Total</span>
                 <span className="tabular-nums">{rupees(group.subtotal)}</span>
               </p>
+              <div className="mt-5">
+                <SplitBill lines={group.items} />
+              </div>
             </aside>
           </div>
         )}

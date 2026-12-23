@@ -3,7 +3,7 @@ import type { UserOut } from '../api/types'
 import { useLanguage } from '../i18n/context'
 import { DIET_LABELS, allergenLabel } from '../profile'
 
-export function SafetyCard({ user, hiddenCount }: { user: UserOut; hiddenCount: number }) {
+export function SafetyCard({ user, blockedCount }: { user: UserOut; blockedCount: number }) {
   const { strings } = useLanguage()
   return (
     <section className="rounded-xl border border-line p-3.5 text-[13px]" aria-label={strings.safetyProfile}>
@@ -22,7 +22,7 @@ export function SafetyCard({ user, hiddenCount }: { user: UserOut; hiddenCount: 
         ))}
       </ul>
       <p className="mt-2.5 leading-snug text-muted tabular-nums">
-        {hiddenCount > 0 ? `${hiddenCount} ${strings.hiddenUnsafe}` : strings.nothingHidden}
+        {blockedCount > 0 ? `${blockedCount} ${strings.blockedOnMenu}` : strings.nothingBlocked}
       </p>
     </section>
   )

@@ -18,6 +18,7 @@ import { closedLabel } from '../format'
 import { useScrollSpy } from '../hooks/useScrollSpy'
 import { useLanguage } from '../i18n/context'
 import { groupByCategory } from '../menu/categories'
+import { blockedLabels } from '../menu/blocked'
 import { NO_FILTERS, selectDishes, topRatedIds, type MenuFilterKey, type MenuSort } from '../menu/filters'
 import { allergenLabel } from '../profile'
 import { displayVendorText } from '../vendorText'
@@ -170,17 +171,18 @@ export function MenuPage({ token, user, cart, cartLoading, genieBusy, onCart, on
 
   const { restaurant } = menu
   const closed = !restaurant.is_open_now
+  const blockedCount = menu.dishes.filter((dish) => !dish.safe_for_user).length
   const cartIsHere = cart?.restaurant_id === restaurant.id
   const cartLocked = cartIsHere && closed
 
   const renderDish = (dish: MenuDish) => {
     const quantity = quantities.get(dish.id) ?? 0
     const orderable = dish.is_available && dish.safe_for_user && !closed
-    const blockedLabel = closed
-      ? closedLabel(restaurant.opens_at, strings.opensAt, strings.closed)
-      : !dish.is_available
-        ? strings.unavailable
-        : strings.notForYou
+    const blockedLabel = !dish.safe_for_user
+      ? strings.blocked
+      : closed
+        ? closedLabel(restaurant.opens_at, strings.opensAt, strings.closed)
+        : strings.unavailable
     return (
       <DishRow
         key={dish.id}
@@ -194,10 +196,8 @@ export function MenuPage({ token, user, cart, cartLoading, genieBusy, onCart, on
         spiceLevel={dish.spice_level}
         topRated={topRated.has(dish.id)}
         meta={dish.prep_time_min !== null ? `${dish.prep_time_min} ${strings.minutes} ${strings.prep}` : null}
-        tags={[
-          ...dish.allergens.map((allergen) => `${strings.contains} ${allergenLabel(allergen)}`),
-          ...dish.blocked_reasons,
-        ]}
+        tags={dish.allergens.map((allergen) => `${strings.contains} ${allergenLabel(allergen)}`)}
+        blockedReasons={blockedLabels(dish, user?.diet ?? null, strings)}
         muted={!orderable}
         action={
           quantity > 0 ? (
@@ -234,7 +234,7 @@ export function MenuPage({ token, user, cart, cartLoading, genieBusy, onCart, on
       <div className="flex items-start gap-6">
         <aside className="sticky top-[calc(var(--header-h)+1.25rem)] hidden max-h-[calc(100dvh-var(--header-h)-2.5rem)] w-[220px] shrink-0 space-y-5 overflow-y-auto lg:block">
           <CategoryIndex sections={sections} active={active} onSelect={selectCategory} />
-          {user && <SafetyCard user={user} hiddenCount={menu.hidden_unsafe_count} />}
+          {user && <SafetyCard user={user} blockedCount={blockedCount} />}
         </aside>
 
         <div className="min-w-0 flex-1">
@@ -254,9 +254,9 @@ export function MenuPage({ token, user, cart, cartLoading, genieBusy, onCart, on
                 void navigate('/genie', { state: { draft: `${strings.askMenuPrompt} ${restaurant.name}: ` } })
               }
             />
-            {menu.hidden_unsafe_count > 0 && (
+            {blockedCount > 0 && (
               <p className="mt-3 rounded-xl bg-brand-soft px-4 py-2.5 text-[13px] font-semibold text-brand-deep tabular-nums lg:hidden">
-                {menu.hidden_unsafe_count} {strings.hiddenUnsafe}
+                {blockedCount} {strings.blockedOnMenu}
               </p>
             )}
           </div>

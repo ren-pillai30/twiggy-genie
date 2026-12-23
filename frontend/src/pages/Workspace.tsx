@@ -59,7 +59,7 @@ export function Workspace({ token }: { token: string }) {
     },
     [dismissPreview, setCart],
   )
-  const groupOrder = useGroupOrder(token, updateCart, report)
+  const groupOrder = useGroupOrder(token, state.order, updateCart, report)
   const onOrderStatus = useCallback(
     (order: OrderOut) => {
       const previous = announced.current.get(order.order_id)
@@ -152,7 +152,7 @@ export function Workspace({ token }: { token: string }) {
                   />
                   <div className="space-y-6">
                     <OrderCard token={token} order={state.order} onStatus={onOrderStatus} />
-                    {state.order && <OrderBill order={state.order} />}
+                    {state.order && <OrderBill order={state.order} token={token} />}
                   </div>
                 </div>
               }
@@ -162,6 +162,7 @@ export function Workspace({ token }: { token: string }) {
               element={
                 <div className="mx-auto max-w-[800px] px-4 py-4 sm:px-6 sm:py-5">
                   <GroupPanel
+                    token={token}
                     controls={groupOrder}
                     restaurantId={state.cart?.restaurant_id ?? null}
                     restaurantName={state.cart?.restaurant_name ?? null}
@@ -171,7 +172,7 @@ export function Workspace({ token }: { token: string }) {
               }
             />
             <Route path="orders" element={<OrdersPage token={token} onCart={updateCart} />} />
-            {user && <Route path="profile" element={<ProfilePage key={user.id} user={user} />} />}
+            {user && <Route path="profile" element={<ProfilePage key={user.id} token={token} user={user} />} />}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </FavoritesProvider>

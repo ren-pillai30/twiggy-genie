@@ -106,6 +106,39 @@ export interface FavoriteState {
   is_favorite: boolean
 }
 
+export type SwapKind = 'less_spicy' | 'cheaper' | 'veg'
+
+export interface SwapOptionList {
+  options: { dish_id: string; kinds: SwapKind[] }[]
+}
+
+export interface SwapResponse {
+  cart: CartView
+  replacement: CartLine | null
+}
+
+export interface ComboOut {
+  restaurant_id: string
+  restaurant_name: string
+  eta_minutes: number
+  items: CartLine[]
+  total_amount: number
+}
+
+export interface ComboList {
+  city: string | null
+  open_restaurants: number
+  combos: ComboOut[]
+}
+
+export interface SafetyShield {
+  city: string | null
+  checked_count: number
+  blocked_count: number
+  diet_count: number
+  allergen_count: number
+}
+
 export interface UsualItem {
   dish_id: string
   name: string
@@ -156,6 +189,11 @@ export interface GroupLine {
   dish_name: string
   quantity: number
   line_total: number
+}
+
+export interface OrderSplit {
+  lines: GroupLine[]
+  unassigned_total: number
 }
 
 export interface PublicGroupOrder {

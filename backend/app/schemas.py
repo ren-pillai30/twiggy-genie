@@ -21,6 +21,7 @@ from app.enums import (
     GroupOrderStatus,
     OrderStatus,
     ReplyLanguage,
+    SwapKind,
     WeatherMood,
 )
 from app.guardrails import clean_note
@@ -357,6 +358,61 @@ class ReorderResponse(BaseModel):
     skipped: list[SkippedItem]
 
 
+class SwapRequest(StrictModel):
+    kind: SwapKind
+
+
+class SwapOptions(BaseModel):
+    dish_id: str
+    kinds: list[SwapKind]
+
+
+class SwapOptionList(BaseModel):
+    options: list[SwapOptions]
+
+
+class SwapResponse(BaseModel):
+    cart: CartView
+    replacement: CartLine | None
+
+
+class ComboQuery(StrictModel):
+    budget: Annotated[Decimal, Field(ge=1, le=100_000, decimal_places=2)]
+    people: Annotated[int, Field(ge=1, le=2)] = 1
+
+
+class ComboOut(BaseModel):
+    restaurant_id: str
+    restaurant_name: str
+    eta_minutes: int
+    items: list[CartLine]
+    total_amount: Money
+
+
+class ComboList(BaseModel):
+    city: str | None
+    open_restaurants: int
+    combos: list[ComboOut]
+
+
+class ComboItem(StrictModel):
+    dish_id: DishRef
+    quantity: Quantity = 1
+
+
+class AddComboRequest(StrictModel):
+    items: Annotated[list[ComboItem], Field(min_length=1, max_length=4)]
+    replace_cart: bool = False
+
+
+class SafetyShield(BaseModel):
+    city: str | None
+    checked_count: int
+    blocked_count: int
+    diet_count: int
+    allergen_count: int
+
+
 class CurrentWeather(BaseModel):
     temperature_c: float
     condition: str
@@ -384,6 +440,11 @@ class GroupLine(BaseModel):
     dish_name: str
     quantity: int
     line_total: Money
+
+
+class OrderSplit(BaseModel):
+    lines: list[GroupLine]
+    unassigned_total: Money
 
 
 class PublicGroupOrderOut(BaseModel):

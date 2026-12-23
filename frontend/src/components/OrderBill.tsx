@@ -1,12 +1,19 @@
-import { QRCodeSVG } from 'qrcode.react'
 import type { OrderOut } from '../api/types'
 import { dateTime, rupees } from '../format'
 import { useLanguage } from '../i18n/context'
 import { orderReference, testPaymentPath } from '../payment'
 import { DeliveryNote } from './DeliveryNoteField'
+import { PaymentQr } from './PaymentQr'
+import { OrderSplitBill } from './SplitBill'
 import { SectionTitle } from './ui'
 
-export function OrderBill({ order, wide = false }: { order: OrderOut; wide?: boolean }) {
+interface OrderBillProps {
+  order: OrderOut
+  token?: string
+  wide?: boolean
+}
+
+export function OrderBill({ order, token, wide = false }: OrderBillProps) {
   const { strings } = useLanguage()
   const reference = orderReference(order.order_id)
   const path = testPaymentPath(order.order_id)
@@ -60,26 +67,10 @@ export function OrderBill({ order, wide = false }: { order: OrderOut; wide?: boo
         {cancelled ? (
           <p className="rounded-xl bg-alert-soft px-3.5 py-2.5 text-sm font-medium text-alert">{strings.billCancelled}</p>
         ) : (
-          <div className="mx-auto w-40 shrink-0 text-center">
-            <a
-              href={path}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={strings.openTestPayment}
-              className="block rounded-xl border border-line bg-white p-2"
-            >
-              <QRCodeSVG
-                value={`${window.location.origin}${path}`}
-                title={strings.scanToPay}
-                marginSize={4}
-                className="h-auto w-full"
-              />
-            </a>
-            <p className="mt-2 text-sm font-bold text-ink-strong">{strings.scanToPay}</p>
-            <p className="text-xs text-muted">{strings.testPaymentNote}</p>
-          </div>
+          <PaymentQr path={path} />
         )}
       </div>
+      {token && <OrderSplitBill token={token} order={order} />}
     </section>
   )
 }

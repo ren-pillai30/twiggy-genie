@@ -4,12 +4,12 @@ import type { OrderOut, OrderStatus, TokenUsage } from '../api/types'
 import { clock, compactJson, rupees, statusLabel } from '../format'
 import { useOrderEvents } from '../hooks/useOrderEvents'
 import { useLanguage } from '../i18n/context'
+import { ORDER_FLOW } from '../orderRoute'
 import type { TraceEntry } from '../state/genie'
 import { DeliveryNote } from './DeliveryNoteField'
 import { OrderBill } from './OrderBill'
+import { RouteLine } from './RouteLine'
 import { Button, SectionTitle } from './ui'
-
-const FLOW: OrderStatus[] = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED']
 
 const STATUS_DOT: Record<TraceEntry['status'], string> = {
   running: 'animate-pulse bg-brand',
@@ -59,8 +59,8 @@ export function OrderTracker({ token, initial, onStatus }: TrackerProps) {
     onStatus?.(current)
   }, [current, onStatus])
   const reached = new Map(current.status_history.map((event) => [event.status, event.at]))
-  const steps: OrderStatus[] =
-    current.status === 'CANCELLED' ? [...FLOW.filter((step) => reached.has(step)), 'CANCELLED'] : FLOW
+  const steps: readonly OrderStatus[] =
+    current.status === 'CANCELLED' ? [...ORDER_FLOW.filter((step) => reached.has(step)), 'CANCELLED'] : ORDER_FLOW
 
   const cancel = async () => {
     try {
@@ -87,6 +87,7 @@ export function OrderTracker({ token, initial, onStatus }: TrackerProps) {
           {live ? 'Live' : statusLabel(current.status)}
         </span>
       </div>
+      <RouteLine status={current.status} reached={[...reached.keys()]} />
       <DeliveryNote note={current.delivery_instructions} />
       <ol className="relative space-y-3 pl-1">
         {steps.map((step) => {
@@ -152,7 +153,7 @@ export function TracePane({ token, trace, order, usage, onStatus }: TracePanePro
   return (
     <div className="space-y-6">
       <OrderCard token={token} order={order} onStatus={onStatus} />
-      {order && <OrderBill order={order} />}
+      {order && <OrderBill order={order} token={token} />}
       <section className="rounded-2xl border border-line bg-canvas p-5 shadow-[var(--shadow-card)]" aria-label={strings.trace}>
         <SectionTitle
           title={strings.toolTrace}

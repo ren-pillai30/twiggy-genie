@@ -4,6 +4,7 @@ import { ApiError } from '../api/client'
 import { api, type RestaurantQuery } from '../api/endpoints'
 import type { CartView, Diet, RestaurantSummary, UserOut } from '../api/types'
 import { BouncingDotsLoader } from '../components/BouncingDotsLoader'
+import { ComboBuilder } from '../components/ComboBuilder'
 import { RestaurantCard } from '../components/RestaurantCard'
 import { SuggestionBanner } from '../components/SuggestionBanner'
 import { UsualStrip } from '../components/UsualStrip'
@@ -187,6 +188,7 @@ export function DiscoverPage({ token, user, onCart }: DiscoverPageProps) {
       {!search.trim() && (
         <>
           <SuggestionBanner token={token} city={user?.city ?? null} onPick={changeSearch} />
+          <ComboBuilder token={token} budget={user?.budget ?? null} onCart={onCart} />
           <UsualStrip token={token} city={user?.city ?? null} onCart={onCart} />
         </>
       )}

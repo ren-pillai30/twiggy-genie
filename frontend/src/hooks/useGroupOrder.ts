@@ -1,24 +1,31 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api/endpoints'
-import type { CartView, GroupOrder } from '../api/types'
+import type { CartView, GroupOrder, OrderOut } from '../api/types'
 
 const POLL_MS = 5000
 
 export interface GroupOrderControls {
   group: GroupOrder | null
   shareUrl: string
+  placed: OrderOut | null
   start: (restaurantId: string) => Promise<void>
   checkout: () => Promise<void>
 }
 
 export function useGroupOrder(
   token: string,
+  order: OrderOut | null,
   onCart: (cart: CartView) => void,
   onError: (error: unknown) => void,
 ): GroupOrderControls {
   const [group, setGroup] = useState<GroupOrder | null>(null)
+  const [orderBefore, setOrderBefore] = useState<string | null>(null)
   const shareUrl = group ? `${window.location.origin}/g/${encodeURIComponent(group.share_code)}` : ''
   const groupId = group?.id ?? null
+  const placed =
+    group?.status === 'CHECKED_OUT' && order?.restaurant_id === group.restaurant_id && order.order_id !== orderBefore
+      ? order
+      : null
   const open = group?.status === 'OPEN'
 
   useEffect(() => {
@@ -51,11 +58,12 @@ export function useGroupOrder(
     }
     try {
       onCart(await api.checkoutGroup(token, group.id))
+      setOrderBefore(order?.order_id ?? null)
       setGroup({ ...group, status: 'CHECKED_OUT' })
     } catch (error) {
       onError(error)
     }
-  }, [group, token, onCart, onError])
+  }, [group, order, token, onCart, onError])
 
-  return { group, shareUrl, start, checkout }
+  return { group, shareUrl, placed, start, checkout }
 }

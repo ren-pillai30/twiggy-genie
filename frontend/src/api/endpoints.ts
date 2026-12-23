@@ -2,9 +2,11 @@ import type { Language } from '../i18n/strings'
 import { ApiError, isRecord, request } from './client'
 import { streamSse } from './sse'
 import type {
+  CartLine,
   CartView,
   ChatEvent,
   ChatMessageList,
+  ComboList,
   Diet,
   EvalTokenResponse,
   FavoriteList,
@@ -13,12 +15,17 @@ import type {
   MenuResponse,
   OrderList,
   OrderOut,
+  OrderSplit,
   OrderStreamEvent,
   PreviewOrderResponse,
   PublicGroupMenu,
   PublicGroupOrder,
   ReorderResponse,
+  SafetyShield,
   SearchRestaurantsResponse,
+  SwapKind,
+  SwapOptionList,
+  SwapResponse,
   TokenResponse,
   UserOut,
   UsualOrderList,
@@ -159,7 +166,7 @@ export const api = {
       (payload) => expectList(payload, 'restaurants'),
     ),
   menu: (token: string, restaurantId: string, signal?: AbortSignal) =>
-    request<MenuResponse>(`/api/restaurants/${encodeURIComponent(restaurantId)}/menu`, {
+    request<MenuResponse>(`/api/restaurants/${encodeURIComponent(restaurantId)}/menu?include_unsafe=true`, {
       token,
       ...(signal ? { signal } : {}),
     }).then((payload) => expectList(payload, 'dishes')),
@@ -176,6 +183,28 @@ export const api = {
       token,
       body: { quantity },
     }),
+  swapOptions: (token: string, signal: AbortSignal) =>
+    request<SwapOptionList>('/api/cart/swaps', { token, signal }).then((payload) => expectList(payload, 'options')),
+  swapItem: (token: string, dishId: string, kind: SwapKind) =>
+    request<SwapResponse>(`/api/cart/items/${encodeURIComponent(dishId)}/swap`, {
+      method: 'POST',
+      token,
+      body: { kind },
+    }),
+  combos: (token: string, budget: number, people: number) =>
+    request<ComboList>(`/api/combos?${new URLSearchParams({ budget: String(budget), people: String(people) }).toString()}`, {
+      token,
+    }).then((payload) => expectList(payload, 'combos')),
+  addCombo: (token: string, items: CartLine[], replaceCart: boolean) =>
+    request<CartView>('/api/combos/cart', {
+      method: 'POST',
+      token,
+      body: {
+        items: items.map((item) => ({ dish_id: item.dish_id, quantity: item.quantity })),
+        replace_cart: replaceCart,
+      },
+    }),
+  safetyShield: (token: string, signal: AbortSignal) => request<SafetyShield>('/api/safety-shield', { token, signal }),
   clearCart: (token: string) => request<CartView>('/api/cart', { method: 'DELETE', token }),
   preview: (token: string) =>
     request<PreviewOrderResponse>('/api/orders/preview', { method: 'POST', token }),
@@ -213,6 +242,10 @@ export const api = {
       body: { replace_cart: replaceCart },
     }),
   weather: (token: string, signal: AbortSignal) => request<WeatherResponse>('/api/weather', { token, signal }),
+  orderSplit: (token: string, orderId: string, signal: AbortSignal) =>
+    request<OrderSplit>(`/api/orders/${encodeURIComponent(orderId)}/split`, { token, signal }).then((payload) =>
+      expectList(payload, 'lines'),
+    ),
   cancelOrder: (token: string, orderId: string) =>
     request<OrderOut>(`/api/orders/${encodeURIComponent(orderId)}/cancel`, {
       method: 'POST',

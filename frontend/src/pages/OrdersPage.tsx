@@ -84,7 +84,7 @@ function OrderRow({ token, order, panel, onPanel, onStatus, reordering }: OrderR
       {panel && (
         <div className="border-t border-line bg-strip p-3 sm:p-5">
           {panel === 'bill' ? (
-            <OrderBill order={order} wide />
+            <OrderBill order={order} token={token} wide />
           ) : (
             <div className="rounded-2xl border border-line bg-canvas p-5">
               <OrderTracker token={token} initial={order} onStatus={onStatus} />

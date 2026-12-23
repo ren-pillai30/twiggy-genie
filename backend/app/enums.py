@@ -57,3 +57,16 @@ class WeatherMood(StrEnum):
     HOT = "hot"
     COLD = "cold"
     PLEASANT = "pleasant"
+
+
+class DishRole(StrEnum):
+    MAIN = "main"
+    SIDE = "side"
+    DRINK = "drink"
+    DESSERT = "dessert"
+
+
+class SwapKind(StrEnum):
+    LESS_SPICY = "less_spicy"
+    CHEAPER = "cheaper"
+    VEG = "veg"

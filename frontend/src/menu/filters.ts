@@ -21,6 +21,10 @@ const PREDICATES: Record<MenuFilterKey, (dish: MenuDish) => boolean> = {
   rated: (dish) => (dish.rating ?? 0) >= MIN_RATING,
 }
 
+function isOrderable(dish: MenuDish): boolean {
+  return dish.is_available && dish.safe_for_user
+}
+
 function recommendation(dish: MenuDish): number {
   return (dish.rating ?? 0) - (dish.prep_time_min ?? 0) / PREP_MINUTES_PER_STAR
 }
@@ -48,13 +52,13 @@ export function selectDishes(
   const active = (Object.keys(PREDICATES) as MenuFilterKey[]).filter((key) => filters[key])
   return dishes
     .filter((dish) => active.every((key) => PREDICATES[key](dish)) && (!term || matchesTerm(dish, term)))
-    .sort((a, b) => Number(b.is_available) - Number(a.is_available) || COMPARATORS[sort](a, b))
+    .sort((a, b) => Number(isOrderable(b)) - Number(isOrderable(a)) || COMPARATORS[sort](a, b))
 }
 
 export function topRatedIds(dishes: readonly MenuDish[]): Set<string> {
   return new Set(
     dishes
-      .filter((dish) => dish.is_available && PREDICATES.rated(dish))
+      .filter((dish) => isOrderable(dish) && PREDICATES.rated(dish))
       .sort(COMPARATORS.rating)
       .slice(0, TOP_RATED_COUNT)
       .map((dish) => dish.id),

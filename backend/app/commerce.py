@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
 from datetime import datetime, time, timedelta
 from decimal import Decimal
+from operator import add
 
 from sqlalchemy import String, cast, delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
@@ -16,7 +17,8 @@ from sqlalchemy.sql.elements import ColumnElement
 from app import presenters
 from app.auth import create_access_token, current_user_id, hash_password, verify_password
 from app.config import Settings
-from app.enums import ChatRole, Diet, DishDiet, GroupOrderStatus, OrderStatus
+from app.dish_choice import best_combo, pick_swap, swap_kinds
+from app.enums import ChatRole, Diet, DishDiet, GroupOrderStatus, OrderStatus, SwapKind
 from app.errors import (
     AllergenViolation,
     AuthenticationFailed,
@@ -36,8 +38,10 @@ from app.errors import (
     OrderNotCancellable,
     QuantityLimitExceeded,
     RestaurantConflict,
+    ValidationFailed,
 )
 from app.geo import distance_between, eta_minutes, normalize_city
+from app.group_split import order_for_group, split_order
 from app.guardrails import (
     DIET_ALLOWED_TYPES,
     ensure_dish_allowed,
@@ -69,6 +73,7 @@ from app.schemas import (
     CATALOG_REF_PATTERN,
     MAX_QUANTITY,
     MAX_RESTAURANT_REF,
+    AddComboRequest,
     AddToCartRequest,
     AgentProfile,
     CartLine,
@@ -78,6 +83,8 @@ from app.schemas import (
     ChatMessageOut,
     ChatSessionList,
     ChatSessionOut,
+    ComboList,
+    ComboOut,
     CreateGroupOrderRequest,
     EvalTokenRequest,
     EvalTokenResponse,
@@ -92,6 +99,7 @@ from app.schemas import (
     MenuResponse,
     OrderDetail,
     OrderList,
+    OrderSplit,
     PlaceOrderRequest,
     PreviewOrderResponse,
     ProfileUpdateRequest,
@@ -100,10 +108,14 @@ from app.schemas import (
     PublicGroupOrderOut,
     ReorderResponse,
     RestaurantSummary,
+    SafetyShield,
     SearchRestaurantsRequest,
     SearchRestaurantsResponse,
     SignupRequest,
     SkippedItem,
+    SwapOptionList,
+    SwapOptions,
+    SwapResponse,
     TokenResponse,
     UserOut,
     UsualItem,
@@ -112,6 +124,7 @@ from app.schemas import (
 )
 
 Clock = Callable[[], datetime]
+COMBO_CHOICES = 3
 CartRow = tuple[CartItem, Dish, Restaurant]
 
 
@@ -603,6 +616,185 @@ class CommerceService:
         await self.session.commit()
         return self._cart_view(await self._cart_rows(user.id))
 
+    async def _put_items(
+        self,
+        user: User,
+        restaurant: Restaurant,
+        picks: Sequence[tuple[Dish, int]],
+        *,
+        replace_cart: bool,
+        merge: Callable[[int, int], int],
+    ) -> CartView:
+        rows = await self._cart_rows(user.id)
+        foreign = next((row[2] for row in rows if row[2].id != restaurant.id), None)
+        if foreign is not None and not replace_cart:
+            raise self._conflict(foreign)
+        existing = {item.dish_id: item for item, _, _ in rows}
+        merged = [
+            (dish, merge(existing[dish.id].quantity, quantity) if dish.id in existing else quantity)
+            for dish, quantity in picks
+        ]
+        for dish, quantity in merged:
+            if quantity > MAX_QUANTITY:
+                raise QuantityLimitExceeded(details={"dish": sanitize_vendor_label(dish.name)})
+        if foreign is not None:
+            await self.session.execute(
+                delete(CartItem).where(
+                    CartItem.user_id == user.id, CartItem.restaurant_id != restaurant.id
+                )
+            )
+        for dish, quantity in merged:
+            if dish.id in existing:
+                existing[dish.id].quantity = quantity
+            else:
+                self.session.add(
+                    CartItem(
+                        user_id=user.id,
+                        dish_id=dish.id,
+                        restaurant_id=restaurant.id,
+                        quantity=quantity,
+                    )
+                )
+        await self.session.commit()
+        return self._cart_view(await self._cart_rows(user.id))
+
+    async def swap_options(self) -> SwapOptionList:
+        user = await self._user()
+        return SwapOptionList(
+            options=[
+                SwapOptions(dish_id=dish.external_id, kinds=swap_kinds(dish))
+                for _, dish, _ in await self._cart_rows(user.id)
+            ]
+        )
+
+    async def swap_cart_item(self, dish_ref: str, kind: SwapKind) -> SwapResponse:
+        user = await self._user()
+        rows = await self._cart_rows(user.id)
+        row = next((row for row in rows if row[1].external_id == dish_ref), None)
+        if row is None:
+            raise NotFound("Cart item not found.")
+        item, current, restaurant = row
+        self._ensure_open(restaurant, self._now())
+        in_cart = {dish.id for _, dish, _ in rows}
+        menu = await self.session.scalars(
+            select(Dish).where(
+                Dish.restaurant_id == restaurant.id,
+                Dish.is_available.is_(True),
+                Dish.id.not_in(in_cart),
+            )
+        )
+        safe = self._safe_dishes(menu.all(), self._diets(user), user.allergens)
+        replacement = pick_swap(kind, current, safe)
+        if replacement is None:
+            return SwapResponse(cart=self._cart_view(rows), replacement=None)
+        self._check_dish(user, replacement)
+        line = presenters.cart_line(replacement, item.quantity)
+        item.dish_id = replacement.id
+        await self.session.commit()
+        return SwapResponse(cart=self._cart_view(await self._cart_rows(user.id)), replacement=line)
+
+    async def _city_restaurants(self, city: str | None) -> Sequence[Restaurant]:
+        statement = select(Restaurant)
+        if city:
+            statement = statement.where(Restaurant.city == city)
+        return (await self.session.scalars(statement)).all()
+
+    async def find_combos(self, budget: Decimal, people: int) -> ComboList:
+        user = await self._user()
+        now = self._now()
+        city = self._canonical_city(user.city)
+        opened = {
+            restaurant.id: restaurant
+            for restaurant in await self._city_restaurants(city)
+            if self._is_open(restaurant, now)
+        }
+        diets = self._diets(user)
+        menu = await self.session.scalars(
+            select(Dish).where(
+                Dish.restaurant_id.in_(opened),
+                Dish.is_available.is_(True),
+                Dish.price < budget,
+                *self._diet_filter(diets),
+            )
+        )
+        by_restaurant: dict[uuid.UUID, list[Dish]] = defaultdict(list)
+        for dish in self._safe_dishes(menu.all(), diets, user.allergens):
+            by_restaurant[dish.restaurant_id].append(dish)
+        found = [
+            (combo, opened[restaurant_id])
+            for restaurant_id, dishes in by_restaurant.items()
+            if (combo := best_combo(dishes, budget, people)) is not None
+        ]
+        found.sort(key=lambda pair: pair[0].rank)
+        combos = []
+        for combo, restaurant in found[:COMBO_CHOICES]:
+            lines = [presenters.cart_line(dish, quantity) for dish, quantity in combo.picks]
+            _, eta = self._eta(restaurant, [dish for dish, _ in combo.picks], user)
+            combos.append(
+                ComboOut(
+                    restaurant_id=restaurant.external_id,
+                    restaurant_name=sanitize_vendor_label(restaurant.name),
+                    eta_minutes=eta,
+                    items=lines,
+                    total_amount=presenters.subtotal(lines),
+                )
+            )
+        return ComboList(city=city, open_restaurants=len(opened), combos=combos)
+
+    async def add_combo(self, request: AddComboRequest) -> CartView:
+        user = await self._user()
+        quantities: Counter[str] = Counter()
+        for item in request.items:
+            quantities[item.dish_id] += item.quantity
+        dishes = (
+            await self.session.scalars(
+                select(Dish)
+                .options(selectinload(Dish.restaurant))
+                .where(Dish.external_id.in_(quantities))
+                .order_by(Dish.external_id)
+            )
+        ).all()
+        if len(dishes) != len(quantities):
+            raise NotFound("Dish not found.")
+        restaurant = dishes[0].restaurant
+        if any(dish.restaurant_id != restaurant.id for dish in dishes):
+            raise ValidationFailed("A combo must come from one restaurant.")
+        self._ensure_open(restaurant, self._now())
+        for dish in dishes:
+            self._check_dish(user, dish)
+        return await self._put_items(
+            user,
+            restaurant,
+            [(dish, quantities[dish.external_id]) for dish in dishes],
+            replace_cart=request.replace_cart,
+            merge=add,
+        )
+
+    async def safety_shield(self) -> SafetyShield:
+        user = await self._user()
+        city = self._canonical_city(user.city)
+        statement = select(Dish.diet_type, Dish.is_jain, Dish.allergens, Dish.name)
+        if city:
+            statement = statement.join(Restaurant).where(Restaurant.city == city)
+        verdicts = [
+            evaluate_dish(
+                self._diets(user),
+                user.allergens,
+                diet_type=diet_type,
+                is_jain=is_jain,
+                allergens=allergens,
+                name=name,
+            )
+            for diet_type, is_jain, allergens, name in await self.session.execute(statement)
+        ]
+        return SafetyShield(
+            city=city,
+            checked_count=len(verdicts),
+            blocked_count=sum(not verdict.safe for verdict in verdicts),
+            diet_count=sum(not verdict.diet_ok for verdict in verdicts),
+            allergen_count=sum(bool(verdict.allergen_conflicts) for verdict in verdicts),
+        )
+
     async def update_cart_item(self, dish_ref: str, quantity: int) -> CartView:
         user = await self._user()
         item = await self.session.scalar(
@@ -872,36 +1064,12 @@ class CommerceService:
                         message=exc.message,
                     )
                 )
-        rows = await self._cart_rows(user.id)
-        if allowed:
-            foreign = next((row[2] for row in rows if row[2].id != restaurant.id), None)
-            if foreign is not None:
-                if not replace_cart:
-                    raise self._conflict(foreign)
-                await self.session.execute(
-                    delete(CartItem).where(
-                        CartItem.user_id == user.id, CartItem.restaurant_id != restaurant.id
-                    )
-                )
-            existing = {item.dish_id: item for item, _, _ in rows}
-            for dish, quantity in allowed:
-                item = existing.get(dish.id)
-                if item is None:
-                    self.session.add(
-                        CartItem(
-                            user_id=user.id,
-                            dish_id=dish.id,
-                            restaurant_id=restaurant.id,
-                            quantity=quantity,
-                        )
-                    )
-                else:
-                    item.quantity = max(item.quantity, quantity)
-            await self.session.commit()
-            rows = await self._cart_rows(user.id)
-        return ReorderResponse(
-            cart=self._cart_view(rows), added_count=len(allowed), skipped=skipped
+        cart = (
+            await self._put_items(user, restaurant, allowed, replace_cart=replace_cart, merge=max)
+            if allowed
+            else self._cart_view(await self._cart_rows(user.id))
         )
+        return ReorderResponse(cart=cart, added_count=len(allowed), skipped=skipped)
 
     async def cancel_order(self, order_id: uuid.UUID) -> OrderDetail:
         await self._user()
@@ -1015,6 +1183,7 @@ class CommerceService:
             restaurant_id=restaurant.id,
             share_code=secrets.token_urlsafe(12),
             status=GroupOrderStatus.OPEN.value,
+            created_at=self._now(),
         )
         self.session.add(group)
         await self.session.commit()
@@ -1096,6 +1265,7 @@ class CommerceService:
                 dish_id=dish.id,
                 participant_name=request.participant_name,
                 quantity=request.quantity,
+                created_at=self._now(),
             )
         )
         await self.session.commit()
@@ -1136,6 +1306,37 @@ class CommerceService:
         group.status = GroupOrderStatus.CHECKED_OUT.value
         await self.session.commit()
         return self._cart_view(await self._cart_rows(user.id))
+
+    async def order_split(self, order_id: uuid.UUID) -> OrderSplit:
+        user = await self._user()
+        order = await self._owned_order(order_id)
+        groups = (
+            await self.session.scalars(
+                select(GroupOrder)
+                .options(selectinload(GroupOrder.items).selectinload(GroupOrderItem.dish))
+                .where(
+                    GroupOrder.host_user_id == user.id,
+                    GroupOrder.restaurant_id == order.restaurant_id,
+                    GroupOrder.status == GroupOrderStatus.CHECKED_OUT.value,
+                    GroupOrder.created_at <= order.placed_at,
+                )
+                .order_by(GroupOrder.created_at.desc())
+                .limit(self.settings.past_orders_window)
+            )
+        ).all()
+        orders = (
+            await self.session.scalars(
+                select(Order)
+                .where(
+                    Order.user_id == user.id,
+                    Order.restaurant_id == order.restaurant_id,
+                    Order.placed_at >= min((g.created_at for g in groups), default=order.placed_at),
+                )
+                .order_by(Order.placed_at, Order.id)
+            )
+        ).all()
+        group = next((g for g in groups if order_for_group(g, orders) is order), None)
+        return split_order(order, group)
 
     async def require_user(self) -> uuid.UUID:
         return (await self._user()).id

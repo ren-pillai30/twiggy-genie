@@ -7,6 +7,7 @@ from app.deps import AUTHENTICATED, Service
 from app.schemas import (
     OrderDetail,
     OrderList,
+    OrderSplit,
     PlaceOrderBody,
     PreviewOrderResponse,
     ReorderRequest,
@@ -51,6 +52,11 @@ async def usual_orders(
 @router.post("/{order_id}/reorder", response_model=ReorderResponse)
 async def reorder(order_id: uuid.UUID, body: ReorderRequest, service: Service) -> ReorderResponse:
     return await service.reorder(order_id, body.replace_cart)
+
+
+@router.get("/{order_id}/split", response_model=OrderSplit)
+async def order_split(order_id: uuid.UUID, service: Service) -> OrderSplit:
+    return await service.order_split(order_id)
 
 
 @router.get("/{order_id}", response_model=OrderDetail)

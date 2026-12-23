@@ -3,10 +3,11 @@ import { ApiError } from '../api/client'
 import type { UserOut } from '../api/types'
 import { profileInput, useAuth, type ProfileInput } from '../auth/context'
 import { PreferenceFields } from '../components/PreferenceFields'
+import { SafetyShield } from '../components/SafetyShield'
 import { Button, Field, Notice, inputClass } from '../components/ui'
 import { useLanguage } from '../i18n/context'
 
-export function ProfilePage({ user }: { user: UserOut }) {
+export function ProfilePage({ token, user }: { token: string; user: UserOut }) {
   const { updateProfile } = useAuth()
   const { strings } = useLanguage()
   const [draft, setDraft] = useState<ProfileInput>(() => profileInput(user))
@@ -35,6 +36,7 @@ export function ProfilePage({ user }: { user: UserOut }) {
 
   return (
     <div className="mx-auto max-w-[640px] px-4 py-4 sm:px-6 sm:py-5">
+      <SafetyShield token={token} user={user} />
       <form
         onSubmit={(event) => void save(event)}
         className="space-y-5 rounded-2xl border border-line bg-canvas p-5 shadow-[var(--shadow-card)] sm:p-6"

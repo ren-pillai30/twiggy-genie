@@ -23,6 +23,7 @@ from app.routers import (
     auth,
     cart,
     chat_router,
+    combos,
     eval_token,
     favorites,
     group_orders,
@@ -111,6 +112,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
         group_orders.public_router,
         weather.router,
         favorites.router,
+        combos.router,
     ):
         app.include_router(router)
     app.router.routes.append(Route("/mcp", endpoint=app.state.mcp, methods=MCP_METHODS))

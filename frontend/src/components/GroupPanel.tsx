@@ -4,18 +4,20 @@ import type { GroupOrderControls } from '../hooks/useGroupOrder'
 import { rupees } from '../format'
 import { useLanguage } from '../i18n/context'
 import { ICONS } from './icons'
+import { OrderSplitBill, SplitBill } from './SplitBill'
 import { Button, Icon, SectionTitle } from './ui'
 
 interface GroupPanelProps {
+  token: string
   controls: GroupOrderControls
   restaurantId: string | null
   restaurantName: string | null
   onError: (error: unknown) => void
 }
 
-export function GroupPanel({ controls, restaurantId, restaurantName, onError }: GroupPanelProps) {
+export function GroupPanel({ token, controls, restaurantId, restaurantName, onError }: GroupPanelProps) {
   const { strings } = useLanguage()
-  const { group, shareUrl, start, checkout } = controls
+  const { group, shareUrl, placed, start, checkout } = controls
   const [copied, setCopied] = useState(false)
 
   const copy = async () => {
@@ -83,6 +85,7 @@ export function GroupPanel({ controls, restaurantId, restaurantName, onError }: 
               ))}
             </ul>
           )}
+          {placed ? <OrderSplitBill token={token} order={placed} /> : <SplitBill lines={group.items} />}
           <Button
             className="w-full py-3"
             disabled={group.status !== 'OPEN' || group.items.length === 0}

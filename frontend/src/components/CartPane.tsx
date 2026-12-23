@@ -3,11 +3,12 @@ import { Link } from 'react-router'
 import { api } from '../api/endpoints'
 import type { CartView } from '../api/types'
 import { rupees } from '../format'
+import { useSwaps } from '../hooks/useSwaps'
 import { useLanguage } from '../i18n/context'
 import { BouncingDotsLoader } from './BouncingDotsLoader'
 import { QuantityStepper } from './QuantityStepper'
 import { ICONS } from './icons'
-import { Button, DietMark, Icon } from './ui'
+import { Button, Chip, DietMark, Icon } from './ui'
 
 const MAX_QUANTITY = 20
 
@@ -33,6 +34,8 @@ export function CartPane({
   const { strings } = useLanguage()
   const [reviewing, setReviewing] = useState(false)
   const items = cart?.items ?? []
+  const swaps = useSwaps(token, cart, onCart)
+  const locked = busy || reviewing || swaps.pending
 
   const mutate = async (action: () => Promise<CartView>) => {
     try {
@@ -90,9 +93,9 @@ export function CartPane({
           </header>
           <ul className="px-4 py-2 sm:px-5">
             {items.map((item) => (
-              <li key={item.dish_id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 sm:flex-nowrap">
+              <li key={item.dish_id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
                 <DietMark dietType={item.diet_type} />
-                <div className="min-w-[calc(100%-2rem)] flex-1 sm:min-w-0">
+                <div className="min-w-[calc(100%-2rem)] flex-1 sm:min-w-40">
                   <p className="break-words text-sm font-medium text-ink">{item.name}</p>
                   <p className="text-xs text-muted tabular-nums">
                     {rupees(item.unit_price)}
@@ -105,12 +108,32 @@ export function CartPane({
                   name={item.name}
                   quantity={item.quantity}
                   max={MAX_QUANTITY}
-                  disabled={busy || reviewing}
+                  disabled={locked}
                   onChange={(next) => void mutate(() => api.setQuantity(token, item.dish_id, next))}
                 />
                 <span className="ml-auto w-20 text-right text-sm font-medium text-ink tabular-nums">
                   {rupees(item.line_total)}
                 </span>
+                <div className="flex w-full flex-wrap gap-1.5 pl-7">
+                  {swaps.kindsFor(item.dish_id).map((kind) => (
+                    <Chip
+                      key={kind}
+                      active={false}
+                      disabled={locked}
+                      aria-pressed={undefined}
+                      aria-label={`${strings.swapLabels[kind]}: ${item.name}`}
+                      className="px-3 py-1.5 text-xs disabled:opacity-50"
+                      onClick={() => void swaps.swap(item, kind)}
+                    >
+                      {strings.swapLabels[kind]}
+                    </Chip>
+                  ))}
+                </div>
+                {swaps.note?.dishId === item.dish_id && (
+                  <p role="status" className={`w-full pl-7 text-xs font-semibold ${swaps.note.failed ? 'text-muted' : 'text-veg'}`}>
+                    {swaps.note.text}
+                  </p>
+                )}
               </li>
             ))}
           </ul>
@@ -128,11 +151,11 @@ export function CartPane({
             </dl>
           </div>
           {reviewing && <BouncingDotsLoader compact className="pb-4" />}
-          <div className="flex gap-2 border-t border-line p-4">
-            <Button className="flex-1 py-3" disabled={busy || reviewing} onClick={() => void review()}>
+          <div className="flex flex-wrap justify-center gap-2 border-t border-line p-4">
+            <Button className="flex-1 py-3" disabled={locked} onClick={() => void review()}>
               {strings.reviewAndPlace}
             </Button>
-            <Button variant="ghost" disabled={busy || reviewing} onClick={() => void mutate(() => api.clearCart(token))}>
+            <Button variant="ghost" disabled={locked} onClick={() => void mutate(() => api.clearCart(token))}>
               {strings.clear}
             </Button>
           </div>
