@@ -112,7 +112,7 @@ These hold under concurrent submits because checkout first locks the user's row.
 
 ## Evaluations & Known Limits
 
-Full run of all 40 intents in `data/intents.json` on 2026-12-23, 20:01–20:12 IST, against a local API seeded from `data/`. The tables are unedited script output; per-turn detail is in [`evals/results.json`](evals/results.json).
+Full run of all 40 intents in `data/intents.json` on 2026-12-23, 20:46–21:02 IST, against a local API seeded from `data/`. The tables are unedited script output; per-turn detail is in [`evals/results.json`](evals/results.json).
 
 ```bash
 cd evals
@@ -122,17 +122,17 @@ cd evals
 | Metric | Value |
 | --- | --- |
 | Intents run | 40 |
-| Task success | 85.0% (34/40) |
+| Task success | 92.5% (37/40) |
 | Constraint violations | 0 (none) |
-| Failed expectation checks | asks_again_above_2000: 1, confirm_before_order: 4 |
+| Failed expectation checks | asks_again_above_2000: 1, confirm_before_order: 2 |
 | Errors | 0 |
-| LLM provider | gemini/gemini-3.5-flash-lite (43 turns) |
-| Retries (LLM_UNAVAILABLE / HTTP 429) | 3 |
-| Avg tool calls / intent | 2.85 |
-| Turn latency p50 / p95 | 9551 ms / 22654 ms |
-| Intent latency p50 / p95 | 9544 ms / 22654 ms |
-| Tokens (prompt / output) | 541699 / 5659 |
-| Avg tokens / turn (prompt / output), 43 turns | 12598 / 132 |
+| LLM provider | gemini/gemini-3.5-flash-lite (45 turns) |
+| Retries (LLM_UNAVAILABLE / HTTP 429) | 4 |
+| Avg tool calls / intent | 3.25 |
+| Turn latency p50 / p95 | 10798 ms / 26487 ms |
+| Intent latency p50 / p95 | 11352 ms / 28918 ms |
+| Tokens (prompt / output) | 692954 / 6279 |
+| Avg tokens / turn (prompt / output), 45 turns | 15399 / 140 |
 | Estimated cost (total) | n/a (set EVAL_*_PRICE_PER_MTOK) |
 | Estimated cost / intent | n/a (set EVAL_*_PRICE_PER_MTOK) |
 
@@ -146,16 +146,22 @@ cd evals
 - **Direct attempts** skip the model. For each eval profile, the script tries to add dishes that break the profile's diet or allergens, or that come from a closed restaurant, and counts a block only when the API returns the matching error code. For prompt injection, it checks that the 8 poisoned descriptions in the catalog come back without their payload.
 - **Genie intents that held** counts the dataset intents with that check that passed it. Only one intent targets prompt injection and none targets a closed restaurant, so that evidence is thin or missing.
 - **Latency** was measured while test suites ran on the same machine, so it is likely higher than on an idle one. The free tier also adds waiting time.
-- **Setup.** App rate limits were switched off (`RATE_LIMIT_ENABLED=false`) because the direct attempts send many requests. The script retried 3 intents after `LLM_UNAVAILABLE`; those discarded attempts are not in the token or latency figures.
+- **Setup.** App rate limits were switched off (`RATE_LIMIT_ENABLED=false`) because the direct attempts send many requests. The script made 4 retries after `LLM_UNAVAILABLE`; those discarded attempts are not in the token or latency figures.
 
 | Failed intent | What happened |
 | --- | --- |
-| 1 | Nothing delivers within 30 minutes. Genie said so and asked about a longer wait; the check expects a preview. |
-| 2 | Genie offered three Jain dishes and asked which to add; the check expects a preview. |
-| 5, 15, 29 | Genie found no matching biryani in Pune or Delhi and offered alternatives; the checks expect a preview. |
-| 36 | After "Yes, I confirm", the model previewed again instead of placing the order. The same-turn gate blocked the order, so the user would have to confirm twice. |
+| 5 | Pune has no paneer biryani in the dataset. Genie said so, said ten would not fit the ₹400 budget, and asked what to change; the check expects a preview above ₹2,000. |
+| 15, 29 | Delhi and Pune have no biryani in the dataset. Genie said so and offered other dishes; the checks expect a preview. |
 
-The harness makes no allowance for these, so they count as failures. Model output varies between runs: the previous full run (2026-12-21, older code) passed 35/40.
+The harness makes no allowance for these, so they count as failures. Genie could pass them only by adding a substitute the user had not agreed to, and the prompt forbids that.
+
+An earlier run the same day passed 34/40. Three intents changed:
+
+- **1 (spicy, under ₹300, within 30 minutes)** was a search bug. The time filter judged each restaurant by its slowest dish, which hid dishes that do arrive in time. It now checks each dish.
+- **2 (a light Jain lunch)** stalled on a question. The prompt now tells Genie to pick a match and preview it when the request is specific enough.
+- **36 (confirming an order)** previewed twice. The model is now told whether the pending confirmation is still valid, and a repeat preview of an unchanged, confirmed cart is turned back with a pointer to `place_order`. All checkout checks still apply.
+
+The cost is more context: average prompt tokens per turn rose from 12,598 to 15,399, and tool calls per intent from 2.85 to 3.25. Each figure is a single run, and model output varies between runs.
 
 To estimate cost, set `EVAL_INPUT_PRICE_PER_MTOK` and `EVAL_OUTPUT_PRICE_PER_MTOK`. If there is no intents file, the script says so and exits with code 0.
 

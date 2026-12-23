@@ -10,5 +10,3 @@ __pycache__/
 venv/
 node_modules/
 dist/
-evals/results.json
-evals/results.md
