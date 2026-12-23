@@ -31,6 +31,7 @@ def _agent(request: Request) -> GenieAgent:
         llm=state.llm,
         weather=state.weather,
         clock=state.clock,
+        fallbacks=state.llm_fallbacks,
     )
 
 

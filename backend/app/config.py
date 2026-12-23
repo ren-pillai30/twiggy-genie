@@ -85,6 +85,9 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = Field(default=20, gt=0, le=120)
     llm_max_retries: int = Field(default=2, ge=0, le=2)
     llm_backoff_base_seconds: float = Field(default=0.5, ge=0, le=10)
+    llm_backoff_max_seconds: float = Field(default=4, ge=0, le=30)
+    groq_api_key: SecretStr | None = None
+    groq_model: str | None = None
     agent_turn_timeout_seconds: float = Field(default=60, gt=0, le=300)
     agent_max_tool_calls: int = Field(default=8, ge=1, le=8)
     agent_max_message_chars: int = Field(default=1000, ge=1, le=1000)
@@ -151,6 +154,10 @@ class Settings(BaseSettings):
     @property
     def llm_configured(self) -> bool:
         return bool(self.llm_api_key and self.llm_api_key.get_secret_value() and self.llm_model)
+
+    @property
+    def groq_requested(self) -> bool:
+        return bool(self.groq_api_key and self.groq_api_key.get_secret_value())
 
     @property
     def is_production(self) -> bool:

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import random
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
@@ -30,6 +31,8 @@ from app.tools import ServiceFactory, ToolRunner, ToolSpec, failure
 from app.weather import Weather
 
 logger = logging.getLogger("twiggy.agent")
+
+_jitter = random.SystemRandom()
 
 Emit = Callable[[str, dict[str, Any]], Awaitable[None]]
 
@@ -78,6 +81,8 @@ class TurnState:
     text: str = ""
     prompt_tokens: int = 0
     output_tokens: int = 0
+    provider_index: int = 0
+    served_by: list[str] = field(default_factory=list)
     records: list[ChatHistoryItem] = field(default_factory=list)
     cart_version: int = 0
     seen: dict[str, tuple[int, ToolResult[Any]]] = field(default_factory=dict)
@@ -136,10 +141,11 @@ class GenieAgent:
         clock: Clock,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         tools: Sequence[ToolSpec] = GENIE_TOOLS,
+        fallbacks: Sequence[LLMClient] = (),
     ) -> None:
         self.settings = settings
         self.factory = factory
-        self.llm = llm
+        self.providers = (llm, *fallbacks)
         self.weather = weather
         self.clock = clock
         self.sleep = sleep
@@ -210,13 +216,50 @@ class GenieAgent:
         emit: Emit,
         state: TurnState,
     ) -> tuple[str, list[ToolCall]]:
+        while True:
+            provider = self.providers[state.provider_index]
+            try:
+                reply = await self._attempt(provider, context, messages, tools, emit, state)
+            except LLMError as exc:
+                if exc.partial_reply or state.provider_index + 1 == len(self.providers):
+                    raise
+                state.provider_index += 1
+                logger.warning(
+                    "llm_failover",
+                    extra={
+                        "error_code": str(exc.status),
+                        "provider": self.providers[state.provider_index].label,
+                    },
+                )
+                continue
+            if provider.label not in state.served_by:
+                state.served_by.append(provider.label)
+            return reply
+
+    def _backoff(self, attempt: int) -> float:
+        ceiling = min(
+            self.settings.llm_backoff_base_seconds * 2**attempt,
+            self.settings.llm_backoff_max_seconds,
+        )
+        return _jitter.uniform(ceiling / 2, ceiling)
+
+    async def _attempt(
+        self,
+        provider: LLMClient,
+        context: str,
+        messages: Sequence[LLMMessage],
+        tools: Sequence[ToolSpec],
+        emit: Emit,
+        state: TurnState,
+    ) -> tuple[str, list[ToolCall]]:
         retries = self.settings.llm_max_retries
+        has_fallback = state.provider_index + 1 < len(self.providers)
         for attempt in range(retries + 1):
             text: list[str] = []
             calls: list[ToolCall] = []
             streamed = False
             try:
-                async for item in self.llm.stream(
+                async for item in provider.stream(
                     system=system_prompt(state.language),
                     context=context,
                     messages=messages,
@@ -233,10 +276,14 @@ class GenieAgent:
                         calls.append(item)
                 return "".join(text), calls
             except LLMError as exc:
-                if streamed or not exc.retryable or attempt == retries:
+                exc.partial_reply = streamed
+                give_up = attempt == retries or (exc.timed_out and has_fallback)
+                if streamed or not exc.retryable or give_up:
                     raise
-                logger.warning("llm_retry", extra={"error_code": str(exc.status)})
-                await self.sleep(self.settings.llm_backoff_base_seconds * (2**attempt))
+                logger.warning(
+                    "llm_retry", extra={"error_code": str(exc.status), "provider": provider.label}
+                )
+                await self.sleep(self._backoff(attempt))
         raise LLMError("Language model retries exhausted.")
 
     def _guard(self, call: ToolCall, state: TurnState) -> ToolResult[Any] | None:
@@ -382,6 +429,7 @@ class GenieAgent:
                 PENDING_KEY: pending,
                 NOTE_KEY: state.note.as_meta() if state.note else None,
                 "tool_calls": state.tool_calls,
+                "providers": state.served_by,
             },
         )
         user = ChatHistoryItem(role=ChatRole.USER, content=message)
@@ -443,5 +491,6 @@ class GenieAgent:
                     "prompt_tokens": state.prompt_tokens,
                     "output_tokens": state.output_tokens,
                 },
+                "providers": state.served_by,
             },
         )

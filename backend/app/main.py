@@ -9,14 +9,14 @@ from app import rate_limit
 from app.commerce import Clock
 from app.config import MIN_JWT_SECRET_BYTES, Settings, get_settings
 from app.db import Database
-from app.llm import GeminiClient
+from app.llm_providers import build_providers
 from app.logging_config import configure_logging
 from app.mcp_server import MCPGateway
 from app.middleware import (
     BodyLimitMiddleware,
+    RequestContextMiddleware,
     SecurityHeadersMiddleware,
     install_exception_handlers,
-    install_middleware,
 )
 from app.models import utcnow
 from app.routers import (
@@ -57,14 +57,19 @@ def _assert_secure(settings: Settings) -> None:
 def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastAPI:
     resolved = settings or get_settings()
     _assert_secure(resolved)
+    providers = build_providers(resolved)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         _assert_secure(app.state.settings)
-        async with app.state.mcp.session_manager.run():
-            yield
-        await app.state.weather.close()
-        await app.state.db.dispose()
+        try:
+            async with app.state.mcp.session_manager.run():
+                yield
+        finally:
+            for provider in providers:
+                await provider.close()
+            await app.state.weather.close()
+            await app.state.db.dispose()
 
     app = FastAPI(
         title="Twiggy Commerce API",
@@ -78,7 +83,8 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
     app.state.clock = clock
     app.state.services = service_factory(app.state.db, resolved, clock)
     app.state.mcp = MCPGateway(resolved, app.state.services)
-    app.state.llm = GeminiClient(resolved) if resolved.llm_configured else None
+    app.state.llm = providers[0] if providers else None
+    app.state.llm_fallbacks = providers[1:]
     app.state.weather = WeatherClient(resolved)
     rate_limit.configure(resolved)
     app.state.limiter = rate_limit.limiter
@@ -89,7 +95,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
         max_bytes=resolved.max_request_body_bytes,
         timeout_seconds=resolved.request_body_timeout_seconds,
     )
-    install_middleware(app)
+    app.add_middleware(RequestContextMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=resolved.allowed_origins,

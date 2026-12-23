@@ -28,7 +28,7 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
 
 async def get_service(
     request: Request,
-    session: Annotated[AsyncSession, Depends(get_session)],
+    session: Annotated[AsyncSession, Depends(get_session, scope="function")],
     settings: Annotated[Settings, Depends(get_settings_dep)],
 ) -> CommerceService:
     return CommerceService(session, settings, request.app.state.clock)

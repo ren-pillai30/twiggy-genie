@@ -19,7 +19,9 @@ EXTRA_FIELDS = (
     "error_code",
     "method",
     "path",
-    "status_code",
+    "status",
+    "latency_ms",
+    "provider",
 )
 
 
@@ -61,4 +63,6 @@ def configure_logging(level: str = "INFO") -> None:
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(level)
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    for name in ("httpx", "httpx2"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+    logging.getLogger("uvicorn.access").disabled = True

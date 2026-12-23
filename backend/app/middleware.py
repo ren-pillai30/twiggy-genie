@@ -3,9 +3,8 @@ import logging
 import re
 import time
 import uuid
-from collections.abc import Awaitable, Callable
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
@@ -18,7 +17,7 @@ from app.logging_config import request_id_var
 
 logger = logging.getLogger("twiggy.http")
 
-_REQUEST_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+_REQUEST_ID = re.compile(r"[A-Za-z0-9-]{8,64}")
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -30,6 +29,7 @@ PRODUCTION_HEADERS = {
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
     "Content-Security-Policy": "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
 }
+MAX_LOGGED_PATH = 200
 UNCACHED_PREFIXES = ("/api/", "/mcp")
 
 
@@ -125,34 +125,52 @@ class BodyLimitMiddleware:
         await self.app(scope, replay, send)
 
 
-def install_middleware(app: FastAPI) -> None:
-    @app.middleware("http")
-    async def request_context(
-        request: Request, call_next: Callable[[Request], Awaitable[Response]]
-    ) -> Response:
+def _logged_path(scope: Scope) -> str:
+    template = getattr(scope.get("route"), "path", None)
+    path = template if isinstance(template, str) else str(scope["path"])
+    return path[:MAX_LOGGED_PATH]
+
+
+class RequestContextMiddleware:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope)
         incoming = request.headers.get("x-request-id", "")
-        rid = incoming if _REQUEST_ID.match(incoming) else uuid.uuid4().hex
+        rid = incoming if _REQUEST_ID.fullmatch(incoming) else uuid.uuid4().hex
         request.state.request_id = rid
         token = request_id_var.set(rid)
         started = time.perf_counter()
+        status: int | None = None
+
+        async def send_tagged(message: Message) -> None:
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+                MutableHeaders(scope=message)["X-Request-ID"] = rid
+            await send(message)
+
         try:
-            response = await call_next(request)
+            await self.app(scope, receive, send_tagged)
         except Exception as exc:
-            response = _internal_error(request, exc)
+            if status is not None:
+                raise
+            await _internal_error(request, exc)(scope, receive, send_tagged)
         finally:
+            logger.info(
+                "request",
+                extra={
+                    "method": request.method,
+                    "path": _logged_path(scope),
+                    "status": status,
+                    "latency_ms": round((time.perf_counter() - started) * 1000, 2),
+                },
+            )
             request_id_var.reset(token)
-        response.headers["X-Request-ID"] = rid
-        logger.info(
-            "request",
-            extra={
-                "method": request.method,
-                "path": request.url.path,
-                "status_code": response.status_code,
-                "duration_ms": round((time.perf_counter() - started) * 1000, 2),
-                "user_id": getattr(request.state, "user_id", None),
-            },
-        )
-        return response
 
 
 def install_exception_handlers(app: FastAPI) -> None:

@@ -23,7 +23,14 @@ Event = tuple[str, dict[str, Any]]
 
 
 class Harness:
-    def __init__(self, app: FastAPI, user_id: uuid.UUID, llm: FakeLLM, **overrides: Any) -> None:
+    def __init__(
+        self,
+        app: FastAPI,
+        user_id: uuid.UUID,
+        llm: FakeLLM,
+        fallback: FakeLLM | None = None,
+        **overrides: Any,
+    ) -> None:
         self.app = app
         self.user_id = user_id
         self.llm = llm
@@ -41,6 +48,7 @@ class Harness:
             weather=self.weather,
             clock=app.state.clock,
             sleep=record_sleep,
+            fallbacks=[fallback] if fallback else [],
         )
         self.session_id: uuid.UUID | None = None
 
@@ -58,6 +66,11 @@ class Harness:
             user_id=self.user_id, session_id=self.session_id, message=message, emit=emit
         )
         return events
+
+
+def assert_backoff(sleeps: Sequence[float], ceilings: Sequence[float]) -> None:
+    assert len(sleeps) == len(ceilings)
+    assert all(top / 2 <= delay <= top for delay, top in zip(sleeps, ceilings, strict=True))
 
 
 def named(events: Sequence[Event], name: str) -> list[dict[str, Any]]:
@@ -229,7 +242,7 @@ async def test_retries_with_exponential_backoff_on_429_and_5xx(
     llm = FakeLLM(steps=[LLMError("busy", 429), LLMError("down", 503), text("Namaste!")])
     harness = Harness(app, await _user(eval_user), llm, llm_backoff_base_seconds=0.5)
     events = await harness.turn("hi")
-    assert harness.sleeps == [0.5, 1.0]
+    assert_backoff(harness.sleeps, [0.5, 1.0])
     assert [data["text"] for data in named(events, "token")] == ["Namaste!"]
     assert named(events, "error") == []
 
@@ -239,7 +252,7 @@ async def test_gives_up_after_two_retries(app: FastAPI, eval_user: TokenFactory)
     harness = Harness(app, await _user(eval_user), llm, llm_backoff_base_seconds=0.5)
     events = await harness.turn("hi")
     assert len(llm.calls) == 3
-    assert harness.sleeps == [0.5, 1.0]
+    assert_backoff(harness.sleeps, [0.5, 1.0])
     assert named(events, "error")[0]["code"] == "LLM_UNAVAILABLE"
     assert named(events, "done")
 

@@ -3,6 +3,8 @@ from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
+import httpx
+import httpx2
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
@@ -10,7 +12,10 @@ from google.genai import types
 from app.config import Settings
 from app.tools import ToolSpec
 
-RETRYABLE_STATUS = frozenset({408, 429, 500, 502, 503, 504})
+TIMEOUT_STATUS = 408
+RETRYABLE_STATUS = frozenset({TIMEOUT_STATUS, 429, 498, 500, 502, 503, 504})
+TRANSPORT_TIMEOUTS = (TimeoutError, httpx.TimeoutException, httpx2.TimeoutException)
+TRANSPORT_ERRORS = (httpx.HTTPError, httpx2.HTTPError)
 SCHEMA_DROP_KEYS = frozenset({"title", "$defs", "additionalProperties"})
 
 SERVER_ONLY_KEYS = frozenset(
@@ -19,13 +24,19 @@ SERVER_ONLY_KEYS = frozenset(
 
 
 class LLMError(Exception):
-    def __init__(self, message: str, status: int | None = None) -> None:
+    def __init__(self, message: str, status: int | None = None, *, transient: bool = False) -> None:
         super().__init__(message)
         self.status = status
+        self.transient = transient
+        self.partial_reply = False
 
     @property
     def retryable(self) -> bool:
-        return self.status is None or self.status in RETRYABLE_STATUS
+        return self.transient or self.status is None or self.status in RETRYABLE_STATUS
+
+    @property
+    def timed_out(self) -> bool:
+        return self.status == TIMEOUT_STATUS
 
 
 @dataclass(frozen=True)
@@ -60,6 +71,8 @@ StreamItem = TextDelta | ToolCall | Usage
 
 
 class LLMClient(Protocol):
+    label: str
+
     def stream(
         self,
         *,
@@ -109,14 +122,17 @@ def compact_schema(node: Any) -> Any:
     return compact
 
 
+def tool_parameters(spec: ToolSpec) -> dict[str, Any]:
+    parameters: dict[str, Any] = compact_schema(inline_schema(spec.input_model.model_json_schema()))
+    return parameters
+
+
 def function_declarations(tools: Sequence[ToolSpec]) -> list[types.FunctionDeclaration]:
     return [
         types.FunctionDeclaration(
             name=spec.name,
             description=spec.description,
-            parameters_json_schema=compact_schema(
-                inline_schema(spec.input_model.model_json_schema())
-            ),
+            parameters_json_schema=tool_parameters(spec),
         )
         for spec in tools
     ]
@@ -169,6 +185,7 @@ class GeminiClient:
         ):
             raise LLMError("The language model is not configured.", status=503)
         self.model = settings.llm_model
+        self.label = f"gemini/{settings.llm_model}"
         self.temperature = settings.llm_temperature
         self.max_output_tokens = settings.llm_max_output_tokens
         self.client = genai.Client(
@@ -220,5 +237,10 @@ class GeminiClient:
                 yield usage
         except genai_errors.APIError as exc:
             raise LLMError(f"Language model error ({exc.code}).", status=exc.code) from exc
-        except TimeoutError as exc:
-            raise LLMError("Language model timed out.", status=408) from exc
+        except TRANSPORT_TIMEOUTS as exc:
+            raise LLMError("Language model timed out.", status=TIMEOUT_STATUS) from exc
+        except TRANSPORT_ERRORS as exc:
+            raise LLMError("Language model connection failed.") from exc
+
+    async def close(self) -> None:
+        await self.client.aio.aclose()

@@ -24,6 +24,7 @@ class FakeLLM:
     fallback: str = "Done."
     delay: float = 0.0
     calls: list[LLMCall] = field(default_factory=list)
+    label: str = "fake/primary"
 
     async def stream(
         self,
