@@ -13,7 +13,7 @@ from app.enums import ChatRole, ReplyLanguage
 from app.genie_tools import GENIE_TOOLS, brief, llm_payload
 from app.guardrails import is_explicit_confirmation
 from app.llm import LLMClient, LLMError, LLMMessage, TextDelta, ToolCall, Usage
-from app.prompts import dynamic_context, system_prompt
+from app.prompts import dynamic_context, synthesis_context, system_prompt
 from app.schemas import ChatHistoryItem, ToolResult
 from app.tools import ServiceFactory, ToolRunner, ToolSpec, failure
 from app.weather import Weather
@@ -22,10 +22,10 @@ logger = logging.getLogger("twiggy.agent")
 
 Emit = Callable[[str, dict[str, Any]], Awaitable[None]]
 
+LIMIT_CODE = "TOOL_LIMIT_REACHED"
 PENDING_KEY = "pending_confirmation_id"
 TIMEOUT_REPLY = "Sorry, that took too long. Please try again."
 UNAVAILABLE_REPLY = "Sorry, I can't reach the assistant right now. Please try again shortly."
-EMPTY_REPLY = "Sorry, I couldn't put together a reply. Could you rephrase that?"
 
 
 class WeatherProvider(Protocol):
@@ -46,6 +46,7 @@ class TurnState:
     records: list[ChatHistoryItem] = field(default_factory=list)
     cart_version: int = 0
     seen: dict[str, tuple[int, ToolResult[Any]]] = field(default_factory=dict)
+    evidence: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def _call_key(call: ToolCall) -> str:
@@ -252,7 +253,7 @@ class GenieAgent:
         if spec is None:
             result = failure("UNKNOWN_TOOL", f"There is no tool named {call.name}.")
         elif state.tool_calls >= self.settings.agent_max_tool_calls:
-            result = failure("TOOL_LIMIT_REACHED", "Tool limit reached for this turn. Reply now.")
+            result = failure(LIMIT_CODE, "Tool limit reached for this turn. Reply now.")
         else:
             state.tool_calls += 1
             result = self._guard(call, state) or await self._run_once(
@@ -281,24 +282,43 @@ class GenieAgent:
         request_id: str | None,
         emit: Emit,
     ) -> None:
-        for _ in range(self.settings.agent_max_tool_calls + 1):
-            can_use_tools = state.tool_calls < self.settings.agent_max_tool_calls
-            tools = self.tools if can_use_tools else ()
+        conversation = list(messages)
+        while state.tool_calls < self.settings.agent_max_tool_calls:
             _condense_catalog(messages, self.settings.agent_full_catalog_results)
-            text, calls = await self._complete(context, messages, tools, emit, state)
-            if not calls or not tools:
+            text, calls = await self._complete(context, messages, self.tools, emit, state)
+            if not calls:
                 state.text = text
-                return
+                break
             messages.append(LLMMessage(role="assistant", text=text, tool_calls=calls))
             for call in calls:
                 result = await self._execute(
                     call, state, user_id=user_id, request_id=request_id, emit=emit
                 )
-                messages.append(
-                    LLMMessage(
-                        role="tool", tool_call=call, tool_result=llm_payload(call.name, result)
-                    )
-                )
+                payload = llm_payload(call.name, result)
+                messages.append(LLMMessage(role="tool", tool_call=call, tool_result=payload))
+                if result.code != LIMIT_CODE:
+                    state.evidence[_call_key(call)] = {
+                        "tool": call.name,
+                        "args": call.args,
+                        "result": payload,
+                    }
+        if not state.text.strip():
+            state.text = await self._synthesize(state, conversation, context, emit)
+
+    async def _synthesize(
+        self,
+        state: TurnState,
+        conversation: Sequence[LLMMessage],
+        context: str,
+        emit: Emit,
+    ) -> str:
+        grounded = synthesis_context(context, list(state.evidence.values()))
+        for _ in range(self.settings.llm_max_retries + 1):
+            text, _calls = await self._complete(grounded, conversation, (), emit, state)
+            if text.strip():
+                return text
+            logger.warning("llm_empty_reply", extra={"error_code": "EMPTY_REPLY"})
+        raise LLMError("The language model returned no text.")
 
     async def _persist(self, session_id: uuid.UUID, message: str, state: TurnState) -> None:
         pending = state.previewed if not state.placed else None
@@ -354,9 +374,6 @@ class GenieAgent:
             logger.warning("llm_unavailable", extra={"error_code": str(exc.status)})
             state.text = state.text or UNAVAILABLE_REPLY
             await emit("error", {"code": "LLM_UNAVAILABLE", "message": UNAVAILABLE_REPLY})
-        if not state.text.strip():
-            state.text = EMPTY_REPLY
-            await emit("token", {"text": EMPTY_REPLY})
         await self._persist(session_id, text, state)
         await emit(
             "done",

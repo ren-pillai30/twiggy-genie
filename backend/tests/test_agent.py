@@ -12,11 +12,11 @@ from sqlalchemy import func, select
 from app.agent import GenieAgent
 from app.auth import bind_user, decode_access_token
 from app.config import Settings
-from app.llm import LLMError, TextDelta, Usage
+from app.llm import LLMError, LLMMessage, StreamItem, TextDelta, Usage
 from app.models import Order
 from app.weather import OPEN_METEO_FORECAST_URL, Weather, WeatherClient
 from tests.conftest import Catalog, FrozenClock, TokenFactory, make_settings
-from tests.fakes import FakeLLM, FakeWeather, call, last_tool_data, text
+from tests.fakes import FakeLLM, FakeWeather, Step, call, last_tool_data, text
 
 Event = tuple[str, dict[str, Any]]
 
@@ -135,8 +135,80 @@ async def test_tool_calls_are_capped_at_eight(app: FastAPI, eval_user: TokenFact
     events = await harness.turn("keep checking my cart")
     assert len(named(events, "tool_call")) == 8
     assert named(events, "done")[0]["tool_calls"] == 8
+    assert all(len(entry.tool_names) == 10 for entry in llm.calls[:8])
+    assert llm.calls[8:]
+    assert all(entry.tool_names == [] for entry in llm.calls[8:])
+
+
+async def test_a_reply_is_synthesized_from_every_result_when_the_loop_runs_out(
+    app: FastAPI, catalog: Catalog, eval_user: TokenFactory
+) -> None:
+    places = [await catalog.restaurant() for _ in range(8)]
+    dishes = [await catalog.dish(place, price=Decimal(90 + n)) for n, place in enumerate(places)]
+    menus: list[Step] = [[call("get_menu", restaurant_id=place.external_id)] for place in places]
+
+    def stubborn(messages: Sequence[LLMMessage]) -> list[StreamItem]:
+        return [call("get_menu", restaurant_id=places[0].external_id, page=2)]
+
+    def grounded(messages: Sequence[LLMMessage]) -> list[StreamItem]:
+        context = llm.calls[-1].context
+        return text(", ".join(dish.name for dish in dishes if dish.external_id in context))
+
+    llm = FakeLLM(steps=[*menus, stubborn, grounded])
+    harness = Harness(app, await _user(eval_user), llm)
+    events = await harness.turn("something light and something sweet")
+    reply = ", ".join(dish.name for dish in dishes)
+    assert "".join(data["text"] for data in named(events, "token")) == reply
+    assert named(events, "error") == []
+    assert len(named(events, "tool_call")) == 8
+    for final in llm.calls[-2:]:
+        assert final.tool_names == []
+        assert [message.role for message in final.messages] == ["user"]
+    async with app.state.services() as service:
+        assert harness.session_id is not None
+        history = await service.chat_history(harness.session_id, 10)
+    assert history[-1].content == reply
+
+
+@pytest.mark.parametrize("blank", [[], [TextDelta("  ")]])
+async def test_blank_final_text_after_tools_triggers_synthesis(
+    app: FastAPI, eval_user: TokenFactory, blank: list[StreamItem]
+) -> None:
+    llm = FakeLLM(steps=[[call("view_cart")], blank, text("Your cart is empty.")])
+    harness = Harness(app, await _user(eval_user), llm)
+    events = await harness.turn("what is in my cart")
+    assert named(events, "token")[-1]["text"] == "Your cart is empty."
     assert llm.calls[-1].tool_names == []
-    assert all(len(entry.tool_names) == 10 for entry in llm.calls[:-1])
+    assert '"tool": "view_cart"' in llm.calls[-1].context
+
+
+async def test_synthesis_keeps_an_order_preview_pending(
+    app: FastAPI, catalog: Catalog, eval_user: TokenFactory
+) -> None:
+    dish = await catalog.dish(await catalog.restaurant())
+    llm = FakeLLM(
+        steps=[
+            [call("add_to_cart", dish_id=dish.external_id)],
+            [call("preview_order")],
+            [],
+            text("Confirm?"),
+        ]
+    )
+    harness = Harness(app, await _user(eval_user), llm)
+    events = await harness.turn("order it")
+    assert named(events, "done")[0]["awaiting_confirmation"] is True
+    assert await _order_count(app) == 0
+
+
+async def test_a_model_that_never_writes_text_is_reported_as_an_error(
+    app: FastAPI, eval_user: TokenFactory
+) -> None:
+    llm = FakeLLM(steps=[[] for _ in range(6)])
+    harness = Harness(app, await _user(eval_user), llm)
+    events = await harness.turn("hello")
+    assert named(events, "token") == []
+    assert named(events, "error")[0]["code"] == "LLM_UNAVAILABLE"
+    assert len(llm.calls) == 4
 
 
 async def test_extra_calls_in_one_response_hit_the_limit(
