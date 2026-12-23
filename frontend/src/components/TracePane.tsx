@@ -5,6 +5,7 @@ import { clock, compactJson, rupees, statusLabel } from '../format'
 import { useOrderEvents } from '../hooks/useOrderEvents'
 import { useLanguage } from '../i18n/context'
 import type { TraceEntry } from '../state/genie'
+import { DeliveryNote } from './DeliveryNoteField'
 import { OrderBill } from './OrderBill'
 import { Button, SectionTitle } from './ui'
 
@@ -86,6 +87,7 @@ export function OrderTracker({ token, initial, onStatus }: TrackerProps) {
           {live ? 'Live' : statusLabel(current.status)}
         </span>
       </div>
+      <DeliveryNote note={current.delivery_instructions} />
       <ol className="relative space-y-3 pl-1">
         {steps.map((step) => {
           const at = reached.get(step)

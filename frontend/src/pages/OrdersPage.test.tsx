@@ -151,3 +151,12 @@ it('asks before replacing a cart from another restaurant', async () => {
   expect(await screen.findByText('Added to your cart.', { exact: false })).toBeTruthy()
   expect(onCart).toHaveBeenCalledTimes(1)
 })
+
+it('shows the delivery note on the tracker and the bill', async () => {
+  show(listed({ ...order('aaaaaaaa', 'PLACED'), delivery_instructions: 'Leave at door' }))
+  const [row] = await rows()
+  await userEvent.click(within(row!).getByText('Track'))
+  expect(within(row!).getByText('Leave at door')).toBeTruthy()
+  await userEvent.click(within(row!).getByText('View bill'))
+  expect(within(row!).getByRole('region', { name: 'Bill' }).textContent).toContain('Delivery note: Leave at door')
+})

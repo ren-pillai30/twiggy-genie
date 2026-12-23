@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PreviewOrderResponse } from '../api/types'
@@ -24,7 +24,7 @@ function preview(total: number, highValue: boolean): PreviewOrderResponse {
 }
 
 function renderCard(data: PreviewOrderResponse) {
-  const onConfirm = vi.fn((_accepted: boolean, _key: string) => Promise.resolve())
+  const onConfirm = vi.fn((_accepted: boolean, _key: string, _note?: string) => Promise.resolve())
   render(
     <LanguageProvider>
       <ConfirmationCard preview={data} onConfirm={onConfirm} onDismiss={() => undefined} />
@@ -64,5 +64,28 @@ describe('ConfirmationCard', () => {
     await userEvent.click(place)
     const keys = onConfirm.mock.calls.map((call) => call[1])
     expect(new Set(keys).size).toBe(1)
+  })
+
+  it('toggles delivery presets alongside a typed note and sends them', async () => {
+    const onConfirm = renderCard(preview(500, false))
+    const note = screen.getByLabelText('Delivery note (optional)') as HTMLInputElement
+    const door = screen.getByRole('button', { name: 'Leave at door' })
+    await userEvent.type(note, 'Gate 2')
+    await userEvent.click(door)
+    await userEvent.click(screen.getByRole('button', { name: 'Ring bell' }))
+    expect(note.value).toBe('Gate 2, Leave at door, Ring bell')
+    expect(door.getAttribute('aria-pressed')).toBe('true')
+    await userEvent.click(door)
+    expect(note.value).toBe('Gate 2, Ring bell')
+    await userEvent.click(screen.getByRole('button', { name: 'Place order' }))
+    expect(onConfirm).toHaveBeenCalledWith(false, expect.any(String), 'Gate 2, Ring bell')
+  })
+
+  it('blocks a preset that would pass the length limit', () => {
+    renderCard(preview(500, false))
+    const note = screen.getByLabelText('Delivery note (optional)') as HTMLInputElement
+    fireEvent.change(note, { target: { value: 'x'.repeat(195) } })
+    expect(note.maxLength).toBe(200)
+    expect((screen.getByRole('button', { name: 'Ring bell' }) as HTMLButtonElement).disabled).toBe(true)
   })
 })

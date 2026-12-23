@@ -5,6 +5,7 @@ from typing import Annotated, Any, Generic, TypeVar
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     EmailStr,
     Field,
@@ -22,11 +23,13 @@ from app.enums import (
     ReplyLanguage,
     WeatherMood,
 )
+from app.guardrails import clean_note
 
 MAX_QUANTITY = 20
 MAX_MONEY = 1_000_000
 BCRYPT_MAX_BYTES = 72
 MAX_CHAT_MESSAGE_CHARS = 1000
+MAX_DELIVERY_INSTRUCTIONS = 200
 CATALOG_REF_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:\-]*$"
 MAX_RESTAURANT_REF = 160
 MAX_DISH_REF = 200
@@ -57,6 +60,10 @@ DishRef = Annotated[
     StringConstraints(
         strip_whitespace=True, min_length=1, max_length=MAX_DISH_REF, pattern=CATALOG_REF_PATTERN
     ),
+]
+DeliveryInstructions = Annotated[
+    Annotated[str, Field(max_length=MAX_DELIVERY_INSTRUCTIONS)] | None,
+    BeforeValidator(lambda value: (clean_note(value) or None) if isinstance(value, str) else value),
 ]
 SpiceLevel = Annotated[int, Field(ge=0, le=5)]
 
@@ -158,6 +165,10 @@ class SearchRestaurantsRequest(StrictModel):
     max_eta_minutes: Annotated[int, Field(ge=1, le=240)] | None = None
     open_now: bool = False
     limit: Annotated[int, Field(ge=1, le=50)] | None = None
+
+
+class RestaurantSearchQuery(SearchRestaurantsRequest):
+    favorites_only: bool = False
 
 
 class RestaurantSummary(BaseModel):
@@ -262,6 +273,10 @@ class PlaceOrderRequest(StrictModel):
     confirm_high_value: bool = False
 
 
+class PlaceOrderBody(PlaceOrderRequest):
+    delivery_instructions: DeliveryInstructions = None
+
+
 class StatusEvent(BaseModel):
     status: OrderStatus
     at: datetime
@@ -283,8 +298,28 @@ class OrderOut(BaseModel):
     can_cancel: bool
 
 
+class OrderDetail(OrderOut):
+    delivery_instructions: str | None
+
+
 class OrderList(BaseModel):
-    orders: list[OrderOut]
+    orders: list[OrderDetail]
+
+
+class FavoriteOut(BaseModel):
+    restaurant_id: str
+    restaurant_name: str
+    city: str
+    created_at: datetime
+
+
+class FavoriteList(BaseModel):
+    favorites: list[FavoriteOut]
+
+
+class FavoriteState(BaseModel):
+    restaurant_id: str
+    is_favorite: bool
 
 
 class UsualItem(BaseModel):

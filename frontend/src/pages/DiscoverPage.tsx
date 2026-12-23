@@ -9,6 +9,7 @@ import { SuggestionBanner } from '../components/SuggestionBanner'
 import { UsualStrip } from '../components/UsualStrip'
 import { ICONS } from '../components/icons'
 import { Button, Chip, Icon, Notice } from '../components/ui'
+import { useFavorites } from '../favorites'
 import { twelveHour } from '../format'
 import { useDebounced } from '../hooks/useDebounced'
 import { useLanguage } from '../i18n/context'
@@ -36,6 +37,7 @@ interface Filters {
   topRated: boolean
   budget: boolean
   fast: boolean
+  favorites: boolean
   diet: Diet | null
   allergens: string[]
 }
@@ -58,6 +60,7 @@ const INITIAL_FILTERS: Filters = {
   topRated: false,
   budget: false,
   fast: false,
+  favorites: false,
   diet: null,
   allergens: [],
 }
@@ -70,6 +73,7 @@ function toQuery(query: string, filters: Filters): RestaurantQuery {
     minRating: filters.topRated ? TOP_RATED : null,
     maxPrice: filters.budget ? BUDGET_CAP : null,
     openNow: filters.openNow,
+    favoritesOnly: filters.favorites,
     maxEta: filters.fast ? FAST_ETA : null,
     limit: RESULT_LIMIT,
   }
@@ -83,6 +87,7 @@ interface DiscoverPageProps {
 
 export function DiscoverPage({ token, user, onCart }: DiscoverPageProps) {
   const { strings } = useLanguage()
+  const { ids: favoriteIds } = useFavorites()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [search, setSearch] = useState(() => (params.get('q') ?? '').slice(0, SEARCH_MAX_CHARS))
@@ -142,15 +147,16 @@ export function DiscoverPage({ token, user, onCart }: DiscoverPageProps) {
   }, [token, request, requestKey, strings.loadFailed])
 
   const sorted = useMemo(() => {
-    if (!restaurants || sort === 'relevance') {
-      return restaurants
+    if (!restaurants) {
+      return null
     }
-    return [...restaurants].sort(SORTERS[sort])
-  }, [restaurants, sort])
+    const shown = filters.favorites ? restaurants.filter((item) => favoriteIds.has(item.id)) : restaurants
+    return sort === 'relevance' ? shown : [...shown].sort(SORTERS[sort])
+  }, [restaurants, sort, filters.favorites, favoriteIds])
 
   const strictDiet = user?.diet === 'veg' || user?.diet === 'jain'
   const extraAllergens = ALLERGEN_FILTERS.filter((item) => !user?.allergens.includes(item))
-  const toggle = (key: 'openNow' | 'topRated' | 'budget' | 'fast') => setFilters((current) => ({ ...current, [key]: !current[key] }))
+  const toggle = (key: 'openNow' | 'topRated' | 'budget' | 'fast' | 'favorites') => setFilters((current) => ({ ...current, [key]: !current[key] }))
   const toggleDiet = (diet: Diet) =>
     setFilters((current) => ({ ...current, diet: current.diet === diet ? null : diet }))
   const toggleAllergen = (allergen: string) =>
@@ -209,6 +215,10 @@ export function DiscoverPage({ token, user, onCart }: DiscoverPageProps) {
             <Icon path={ICONS.chevron} className="h-4 w-4" />
           </span>
         </label>
+        <Chip active={filters.favorites} onClick={() => toggle('favorites')}>
+          <Icon path={ICONS.heart} className={`h-4 w-4 text-alert ${filters.favorites ? 'fill-current' : 'fill-none'}`} />
+          {strings.favorites}
+        </Chip>
         <Chip active={filters.openNow} onClick={() => toggle('openNow')}>
           {strings.openNow}
         </Chip>
@@ -248,6 +258,15 @@ export function DiscoverPage({ token, user, onCart }: DiscoverPageProps) {
           </div>
         ) : sorted === null ? (
           <BouncingDotsLoader className="py-20" />
+        ) : sorted.length === 0 && filters.favorites ? (
+          <div className="flex flex-col items-center gap-4 rounded-2xl bg-strip px-6 py-10 text-center">
+            <p className="text-[15px] font-medium text-muted">
+              {favoriteIds.size === 0 ? strings.noFavorites : strings.noFavoritesMatch}
+            </p>
+            <Button variant="outline" onClick={resetFilters}>
+              {strings.clearFilters}
+            </Button>
+          </div>
         ) : sorted.length === 0 && filters.openNow ? (
           <div className="flex flex-col items-center gap-4 rounded-2xl bg-strip px-6 py-10 text-center">
             <p className="text-[15px] font-bold text-ink-strong">{strings.noneOpenNow}</p>

@@ -21,6 +21,7 @@ from app.schemas import (
     EmptyInput,
     GetMenuInput,
     MenuResponse,
+    OrderDetail,
     OrderOut,
     PlaceOrderRequest,
     PreviewOrderResponse,
@@ -72,16 +73,20 @@ async def _preview(service: CommerceService, _: EmptyInput) -> BaseModel:
     return await service.preview_order()
 
 
+def _tool_order(order: OrderDetail) -> OrderOut:
+    return OrderOut.model_validate(order.model_dump(exclude={"delivery_instructions"}))
+
+
 async def _place(service: CommerceService, params: PlaceOrderRequest) -> BaseModel:
-    return await service.place_order(params)
+    return _tool_order(await service.place_order(params))
 
 
 async def _track(service: CommerceService, params: TrackOrderInput) -> BaseModel:
-    return await service.track_order(params.order_id)
+    return _tool_order(await service.track_order(params.order_id))
 
 
 async def _cancel(service: CommerceService, params: CancelOrderInput) -> BaseModel:
-    return await service.cancel_order(params.order_id)
+    return _tool_order(await service.cancel_order(params.order_id))
 
 
 async def _update(service: CommerceService, params: UpdateCartItemInput) -> BaseModel:

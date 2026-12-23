@@ -7,6 +7,7 @@ import { CartBar } from '../components/CartBar'
 import { CartPane } from '../components/CartPane'
 import { ConfirmationCard } from '../components/ConfirmationCard'
 import { Dialog } from '../components/Dialog'
+import { FavoritesProvider } from '../components/FavoritesProvider'
 import { GeniePane } from '../components/GeniePane'
 import { GroupPanel } from '../components/GroupPanel'
 import { OrderBill } from '../components/OrderBill'
@@ -78,8 +79,8 @@ export function Workspace({ token }: { token: string }) {
     const preview = await genie.requestPreview()
     setReview(preview && { id: preview.confirmation_id, pathname })
   }
-  const confirm = async (preview: PreviewOrderResponse, accepted: boolean, key: string) => {
-    if (await genie.confirmOrder(preview, accepted, key)) {
+  const confirm = async (preview: PreviewOrderResponse, accepted: boolean, key: string, note = '') => {
+    if (await genie.confirmOrder(preview, accepted, key, note)) {
       void navigate('/cart')
     }
   }
@@ -97,81 +98,83 @@ export function Workspace({ token }: { token: string }) {
     <div className="min-h-full bg-canvas">
       <AppHeader user={user} cartCount={cartCount} onLogout={logout} />
       <main>
-        <Routes>
-          <Route index element={<DiscoverPage token={token} user={user} onCart={updateCart} />} />
-          <Route
-            path="restaurants/:restaurantId"
-            element={
-              <MenuPage
-                token={token}
-                user={user}
-                cart={state.cart}
-                cartLoading={state.cartLoading}
-                genieBusy={state.streaming}
-                onCart={updateCart}
-                onReview={requestReview}
-                onAsk={askGenie}
-              />
-            }
-          />
-          <Route
-            path="genie"
-            element={
-              <div className="mx-auto grid max-w-[1360px] grid-cols-1 gap-6 px-4 py-4 sm:px-6 sm:py-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-                <GeniePane
-                  entries={state.entries}
-                  streaming={state.streaming}
-                  initialDraft={draftFrom(routeState)}
-                  onSend={(message) => void genie.send(message)}
-                  onStop={genie.stop}
-                />
-                <TracePane
+        <FavoritesProvider token={token} onError={report}>
+          <Routes>
+            <Route index element={<DiscoverPage token={token} user={user} onCart={updateCart} />} />
+            <Route
+              path="restaurants/:restaurantId"
+              element={
+                <MenuPage
                   token={token}
-                  trace={state.trace}
-                  order={state.order}
-                  usage={state.usage}
-                  onStatus={onOrderStatus}
-                />
-              </div>
-            }
-          />
-          <Route
-            path="cart"
-            element={
-              <div className="mx-auto grid max-w-[1360px] items-start grid-cols-1 gap-6 px-4 py-4 sm:px-6 sm:py-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-                <CartPane
-                  token={token}
+                  user={user}
                   cart={state.cart}
-                  loading={state.cartLoading}
-                  busy={state.streaming}
+                  cartLoading={state.cartLoading}
+                  genieBusy={state.streaming}
                   onCart={updateCart}
-                  onPreview={requestReview}
-                  onError={report}
+                  onReview={requestReview}
+                  onAsk={askGenie}
                 />
-                <div className="space-y-6">
-                  <OrderCard token={token} order={state.order} onStatus={onOrderStatus} />
-                  {state.order && <OrderBill order={state.order} />}
+              }
+            />
+            <Route
+              path="genie"
+              element={
+                <div className="mx-auto grid max-w-[1360px] grid-cols-1 gap-6 px-4 py-4 sm:px-6 sm:py-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+                  <GeniePane
+                    entries={state.entries}
+                    streaming={state.streaming}
+                    initialDraft={draftFrom(routeState)}
+                    onSend={(message) => void genie.send(message)}
+                    onStop={genie.stop}
+                  />
+                  <TracePane
+                    token={token}
+                    trace={state.trace}
+                    order={state.order}
+                    usage={state.usage}
+                    onStatus={onOrderStatus}
+                  />
                 </div>
-              </div>
-            }
-          />
-          <Route
-            path="group"
-            element={
-              <div className="mx-auto max-w-[800px] px-4 py-4 sm:px-6 sm:py-5">
-                <GroupPanel
-                  controls={groupOrder}
-                  restaurantId={state.cart?.restaurant_id ?? null}
-                  restaurantName={state.cart?.restaurant_name ?? null}
-                  onError={report}
-                />
-              </div>
-            }
-          />
-          <Route path="orders" element={<OrdersPage token={token} onCart={updateCart} />} />
-          {user && <Route path="profile" element={<ProfilePage key={user.id} user={user} />} />}
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+              }
+            />
+            <Route
+              path="cart"
+              element={
+                <div className="mx-auto grid max-w-[1360px] items-start grid-cols-1 gap-6 px-4 py-4 sm:px-6 sm:py-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+                  <CartPane
+                    token={token}
+                    cart={state.cart}
+                    loading={state.cartLoading}
+                    busy={state.streaming}
+                    onCart={updateCart}
+                    onPreview={requestReview}
+                    onError={report}
+                  />
+                  <div className="space-y-6">
+                    <OrderCard token={token} order={state.order} onStatus={onOrderStatus} />
+                    {state.order && <OrderBill order={state.order} />}
+                  </div>
+                </div>
+              }
+            />
+            <Route
+              path="group"
+              element={
+                <div className="mx-auto max-w-[800px] px-4 py-4 sm:px-6 sm:py-5">
+                  <GroupPanel
+                    controls={groupOrder}
+                    restaurantId={state.cart?.restaurant_id ?? null}
+                    restaurantName={state.cart?.restaurant_name ?? null}
+                    onError={report}
+                  />
+                </div>
+              }
+            />
+            <Route path="orders" element={<OrdersPage token={token} onCart={updateCart} />} />
+            {user && <Route path="profile" element={<ProfilePage key={user.id} user={user} />} />}
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </FavoritesProvider>
       </main>
       {reviewing && (
         <Dialog title={strings.reviewTitle} onClose={dismissPreview}>
@@ -179,7 +182,7 @@ export function Workspace({ token }: { token: string }) {
             key={reviewing.confirmation_id}
             preview={reviewing}
             onDismiss={dismissPreview}
-            onConfirm={(accepted, key) => confirm(reviewing, accepted, key)}
+            onConfirm={(accepted, key, note) => confirm(reviewing, accepted, key, note)}
           />
         </Dialog>
       )}

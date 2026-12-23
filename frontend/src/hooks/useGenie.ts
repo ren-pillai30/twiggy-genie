@@ -23,7 +23,7 @@ export interface GenieControls {
   setCart: (cart: CartView) => void
   requestPreview: () => Promise<PreviewOrderResponse | null>
   dismissPreview: () => void
-  confirmOrder: (preview: PreviewOrderResponse, highValueAccepted: boolean, key: string) => Promise<boolean>
+  confirmOrder: (preview: PreviewOrderResponse, highValueAccepted: boolean, key: string, note: string) => Promise<boolean>
   setOrder: (order: OrderOut) => void
   report: (error: unknown) => void
   announce: (text: string) => void
@@ -111,9 +111,9 @@ export function useGenie(token: string): GenieControls {
   }, [token, report])
 
   const confirmOrder = useCallback(
-    async (preview: PreviewOrderResponse, highValueAccepted: boolean, key: string) => {
+    async (preview: PreviewOrderResponse, highValueAccepted: boolean, key: string, note: string) => {
       try {
-        const order = await api.placeOrder(token, preview.confirmation_id, highValueAccepted, key)
+        const order = await api.placeOrder(token, preview.confirmation_id, highValueAccepted, key, note)
         dispatch({ type: 'order_set', order })
         dispatch({ type: 'preview_cleared' })
         dispatch({

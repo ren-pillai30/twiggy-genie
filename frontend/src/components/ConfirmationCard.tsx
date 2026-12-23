@@ -3,17 +3,19 @@ import type { PreviewOrderResponse } from '../api/types'
 import { clock, rupees } from '../format'
 import { useLanguage } from '../i18n/context'
 import { BouncingDotsLoader } from './BouncingDotsLoader'
+import { DeliveryNoteField } from './DeliveryNoteField'
 import { Button, Label } from './ui'
 
 interface ConfirmationCardProps {
   preview: PreviewOrderResponse
-  onConfirm: (highValueAccepted: boolean, idempotencyKey: string) => Promise<void>
+  onConfirm: (highValueAccepted: boolean, idempotencyKey: string, note?: string) => Promise<void>
   onDismiss: () => void
 }
 
 export function ConfirmationCard({ preview, onConfirm, onDismiss }: ConfirmationCardProps) {
   const { strings } = useLanguage()
   const [accepted, setAccepted] = useState(false)
+  const [note, setNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const idempotencyKey = useMemo(() => crypto.randomUUID(), [])
   const blocked = preview.requires_high_value_ack && !accepted
@@ -21,7 +23,8 @@ export function ConfirmationCard({ preview, onConfirm, onDismiss }: Confirmation
   const confirm = async () => {
     setSubmitting(true)
     try {
-      await onConfirm(preview.requires_high_value_ack && accepted, idempotencyKey)
+      const text = note.trim()
+      await onConfirm(preview.requires_high_value_ack && accepted, idempotencyKey, ...(text ? [text] : []))
     } finally {
       setSubmitting(false)
     }
@@ -69,6 +72,7 @@ export function ConfirmationCard({ preview, onConfirm, onDismiss }: Confirmation
           <dd className="tabular-nums">{clock(preview.expires_at)}</dd>
         </div>
       </dl>
+      <DeliveryNoteField value={note} disabled={submitting} onChange={setNote} />
       {preview.requires_high_value_ack && (
         <div role="alert" className="mx-4 mb-3 rounded-xl border border-alert/40 bg-alert-soft p-3">
           <p className="text-sm font-bold text-alert">{strings.highValueWarning}</p>

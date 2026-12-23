@@ -105,7 +105,7 @@ export function Icon({ path, className = 'h-5 w-5' }: { path: string; className?
     <svg
       aria-hidden="true"
       viewBox="0 0 24 24"
-      className={`shrink-0 fill-none stroke-current ${className}`}
+      className={`shrink-0 stroke-current ${/\bfill-/.test(className) ? '' : 'fill-none'} ${className}`}
       strokeWidth={1.8}
       strokeLinecap="round"
       strokeLinejoin="round"

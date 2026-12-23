@@ -153,6 +153,20 @@ class CartItem(Base):
     dish: Mapped[Dish] = relationship()
 
 
+class Favorite(Base):
+    __tablename__ = "favorites"
+    __table_args__ = (
+        UniqueConstraint("user_id", "restaurant_id", name="uq_favorites_user_restaurant"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    restaurant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("restaurants.id", ondelete="CASCADE")
+    )
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class OrderConfirmation(Base):
     __tablename__ = "order_confirmations"
     __table_args__ = (Index("ix_order_confirmations_user_created", "user_id", "created_at"),)
@@ -196,6 +210,7 @@ class Order(Base):
     total_amount: Mapped[Decimal]
     eta_minutes: Mapped[int] = mapped_column(Integer)
     delivery_address: Mapped[str | None] = mapped_column(String(300))
+    delivery_instructions: Mapped[str | None] = mapped_column(String(200))
     high_value_acknowledged: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[str] = mapped_column(String(24))
     status_history: Mapped[list[dict[str, Any]]]

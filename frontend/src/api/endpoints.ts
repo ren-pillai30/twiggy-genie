@@ -7,6 +7,8 @@ import type {
   ChatMessageList,
   Diet,
   EvalTokenResponse,
+  FavoriteList,
+  FavoriteState,
   GroupOrder,
   MenuResponse,
   OrderList,
@@ -56,6 +58,7 @@ export interface RestaurantQuery {
   minRating: number | null
   maxPrice: number | null
   openNow: boolean
+  favoritesOnly: boolean
   maxEta: number | null
   limit: number
 }
@@ -65,6 +68,9 @@ function restaurantSearchPath(input: RestaurantQuery): string {
   const query = input.query.trim()
   if (query) {
     params.set('query', query.slice(0, 100))
+  }
+  if (input.favoritesOnly) {
+    params.set('favorites_only', 'true')
   }
   if (input.diet) {
     params.set('diet', input.diet)
@@ -178,14 +184,26 @@ export const api = {
     confirmationId: string,
     confirmHighValue: boolean,
     idempotencyKey: string,
+    note: string,
   ) =>
     request<OrderOut>('/api/orders', {
       method: 'POST',
       token,
-      body: { confirmation_id: confirmationId, confirm_high_value: confirmHighValue },
+      body: {
+        confirmation_id: confirmationId,
+        confirm_high_value: confirmHighValue,
+        ...(note ? { delivery_instructions: note } : {}),
+      },
       headers: { 'Idempotency-Key': idempotencyKey },
     }),
   orders: (token: string, signal: AbortSignal) => request<OrderList>('/api/orders?limit=50', { token, signal }),
+  favorites: (token: string, signal: AbortSignal) =>
+    request<FavoriteList>('/api/favorites', { token, signal }).then((payload) => expectList(payload, 'favorites')),
+  setFavorite: (token: string, restaurantId: string, saved: boolean) =>
+    request<FavoriteState>(`/api/favorites/${encodeURIComponent(restaurantId)}`, {
+      method: saved ? 'POST' : 'DELETE',
+      token,
+    }),
   usualOrders: (token: string, signal: AbortSignal) =>
     request<UsualOrderList>('/api/orders/usual', { token, signal }).then((payload) => expectList(payload, 'usuals')),
   reorder: (token: string, orderId: string, replaceCart: boolean) =>

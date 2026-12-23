@@ -3,6 +3,7 @@ import type { OrderOut } from '../api/types'
 import { dateTime, rupees } from '../format'
 import { useLanguage } from '../i18n/context'
 import { orderReference, testPaymentPath } from '../payment'
+import { DeliveryNote } from './DeliveryNoteField'
 import { SectionTitle } from './ui'
 
 export function OrderBill({ order, wide = false }: { order: OrderOut; wide?: boolean }) {
@@ -50,6 +51,11 @@ export function OrderBill({ order, wide = false }: { order: OrderOut; wide?: boo
               </div>
             )}
           </dl>
+          {order.delivery_instructions && (
+            <div className="mt-3">
+              <DeliveryNote note={order.delivery_instructions} />
+            </div>
+          )}
         </div>
         {cancelled ? (
           <p className="rounded-xl bg-alert-soft px-3.5 py-2.5 text-sm font-medium text-alert">{strings.billCancelled}</p>

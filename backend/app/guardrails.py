@@ -260,6 +260,10 @@ def _strip_controls(text: str) -> str:
     )
 
 
+def clean_note(text: str) -> str:
+    return _WHITESPACE.sub(" ", _strip_controls(text)).strip()
+
+
 def _redact_sentences(text: str) -> str:
     kept: list[str] = []
     for sentence in (part.strip() for part in _SENTENCE_BREAK.split(text)):

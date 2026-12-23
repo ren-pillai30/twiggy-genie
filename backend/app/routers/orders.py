@@ -5,9 +5,9 @@ from fastapi import APIRouter, Header, Query, status
 
 from app.deps import AUTHENTICATED, Service
 from app.schemas import (
+    OrderDetail,
     OrderList,
-    OrderOut,
-    PlaceOrderRequest,
+    PlaceOrderBody,
     PreviewOrderResponse,
     ReorderRequest,
     ReorderResponse,
@@ -27,11 +27,11 @@ async def preview_order(service: Service) -> PreviewOrderResponse:
     return await service.preview_order()
 
 
-@router.post("", response_model=OrderOut, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=OrderDetail, status_code=status.HTTP_201_CREATED)
 async def place_order(
-    body: PlaceOrderRequest, service: Service, idempotency_key: IdempotencyKey = None
-) -> OrderOut:
-    return await service.place_order(body, idempotency_key)
+    body: PlaceOrderBody, service: Service, idempotency_key: IdempotencyKey = None
+) -> OrderDetail:
+    return await service.place_order(body, idempotency_key, body.delivery_instructions)
 
 
 @router.get("", response_model=OrderList)
@@ -53,11 +53,11 @@ async def reorder(order_id: uuid.UUID, body: ReorderRequest, service: Service) -
     return await service.reorder(order_id, body.replace_cart)
 
 
-@router.get("/{order_id}", response_model=OrderOut)
-async def track_order(order_id: uuid.UUID, service: Service) -> OrderOut:
+@router.get("/{order_id}", response_model=OrderDetail)
+async def track_order(order_id: uuid.UUID, service: Service) -> OrderDetail:
     return await service.track_order(order_id)
 
 
-@router.post("/{order_id}/cancel", response_model=OrderOut)
-async def cancel_order(order_id: uuid.UUID, service: Service) -> OrderOut:
+@router.post("/{order_id}/cancel", response_model=OrderDetail)
+async def cancel_order(order_id: uuid.UUID, service: Service) -> OrderDetail:
     return await service.cancel_order(order_id)

@@ -82,11 +82,28 @@ export interface OrderOut {
   eta_minutes: number
   estimated_delivery_at: string
   delivery_address: string | null
+  delivery_instructions?: string | null
   can_cancel: boolean
 }
 
 export interface OrderList {
   orders: OrderOut[]
+}
+
+export interface FavoriteOut {
+  restaurant_id: string
+  restaurant_name: string
+  city: string
+  created_at: string
+}
+
+export interface FavoriteList {
+  favorites: FavoriteOut[]
+}
+
+export interface FavoriteState {
+  restaurant_id: string
+  is_favorite: boolean
 }
 
 export interface UsualItem {

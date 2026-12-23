@@ -1,4 +1,5 @@
 import asyncio
+import re
 import secrets
 import uuid
 from collections import Counter, defaultdict
@@ -55,6 +56,7 @@ from app.models import (
     ChatMessage,
     ChatSession,
     Dish,
+    Favorite,
     GroupOrder,
     GroupOrderItem,
     Order,
@@ -64,7 +66,9 @@ from app.models import (
     utcnow,
 )
 from app.schemas import (
+    CATALOG_REF_PATTERN,
     MAX_QUANTITY,
+    MAX_RESTAURANT_REF,
     AddToCartRequest,
     AgentProfile,
     CartLine,
@@ -77,14 +81,17 @@ from app.schemas import (
     CreateGroupOrderRequest,
     EvalTokenRequest,
     EvalTokenResponse,
+    FavoriteList,
+    FavoriteOut,
+    FavoriteState,
     GroupItemRequest,
     GroupLine,
     GroupOrderOut,
     HealthOut,
     LoginRequest,
     MenuResponse,
+    OrderDetail,
     OrderList,
-    OrderOut,
     PlaceOrderRequest,
     PreviewOrderResponse,
     ProfileUpdateRequest,
@@ -351,7 +358,7 @@ class CommerceService:
         )
 
     async def search_restaurants(
-        self, request: SearchRestaurantsRequest
+        self, request: SearchRestaurantsRequest, *, favorites_only: bool = False
     ) -> SearchRestaurantsResponse:
         user = await self._user()
         now = self._now()
@@ -362,6 +369,10 @@ class CommerceService:
         conditions: list[ColumnElement[bool]] = []
         if city:
             conditions.append(Restaurant.city == city)
+        if favorites_only:
+            conditions.append(
+                Restaurant.id.in_(select(Favorite.restaurant_id).where(Favorite.user_id == user.id))
+            )
         if request.open_now:
             conditions.append(Restaurant.is_open.is_(True))
         if request.min_rating is not None:
@@ -454,7 +465,7 @@ class CommerceService:
         )
         return {row.id: row.external_id for row in rows}
 
-    async def _order_out(self, order: Order, *, can_cancel_order: bool) -> OrderOut:
+    async def _order_out(self, order: Order, *, can_cancel_order: bool) -> OrderDetail:
         refs = await self._restaurant_refs({order.restaurant_id})
         return presenters.order_out(
             order, restaurant_ref=refs[order.restaurant_id], can_cancel=can_cancel_order
@@ -673,14 +684,17 @@ class CommerceService:
             select(Order).where(Order.user_id == user_id, Order.idempotency_key == key)
         )
 
-    async def _replay(self, order: Order, request: PlaceOrderRequest) -> OrderOut:
+    async def _replay(self, order: Order, request: PlaceOrderRequest) -> OrderDetail:
         if order.confirmation_id != request.confirmation_id:
             raise IdempotencyConflict()
         return await self._order_out(order, can_cancel_order=can_cancel(order))
 
     async def place_order(
-        self, request: PlaceOrderRequest, idempotency_key: str | None = None
-    ) -> OrderOut:
+        self,
+        request: PlaceOrderRequest,
+        idempotency_key: str | None = None,
+        delivery_instructions: str | None = None,
+    ) -> OrderDetail:
         user = await self._user()
         now = self._now()
         if idempotency_key:
@@ -721,6 +735,7 @@ class CommerceService:
             total_amount=total,
             eta_minutes=confirmation.eta_minutes,
             delivery_address=confirmation.delivery_address,
+            delivery_instructions=delivery_instructions,
             high_value_acknowledged=request.confirm_high_value,
             status=OrderStatus.PLACED.value,
             status_history=[status_event(OrderStatus.PLACED, now)],
@@ -752,7 +767,7 @@ class CommerceService:
             raise NotFound("Order not found.")
         return order
 
-    async def track_order(self, order_id: uuid.UUID) -> OrderOut:
+    async def track_order(self, order_id: uuid.UUID) -> OrderDetail:
         await self._user()
         order = await self._owned_order(order_id)
         if advance_order(order, self._now(), self.settings.order_sim_step_seconds):
@@ -888,7 +903,7 @@ class CommerceService:
             cart=self._cart_view(rows), added_count=len(allowed), skipped=skipped
         )
 
-    async def cancel_order(self, order_id: uuid.UUID) -> OrderOut:
+    async def cancel_order(self, order_id: uuid.UUID) -> OrderDetail:
         await self._user()
         now = self._now()
         order = await self._owned_order(order_id, lock=True)
@@ -899,6 +914,62 @@ class CommerceService:
         mark_cancelled(order, now)
         await self.session.commit()
         return await self._order_out(order, can_cancel_order=False)
+
+    async def list_favorites(self) -> FavoriteList:
+        user = await self._user()
+        rows = await self.session.execute(
+            select(Favorite, Restaurant)
+            .join(Restaurant, Favorite.restaurant_id == Restaurant.id)
+            .where(Favorite.user_id == user.id)
+            .order_by(Favorite.created_at.desc(), Favorite.id)
+        )
+        return FavoriteList(
+            favorites=[
+                FavoriteOut(
+                    restaurant_id=restaurant.external_id,
+                    restaurant_name=sanitize_vendor_label(restaurant.name),
+                    city=sanitize_vendor_label(restaurant.city),
+                    created_at=favorite.created_at,
+                )
+                for favorite, restaurant in rows
+            ]
+        )
+
+    async def _favorite_target(self, restaurant_ref: str) -> Restaurant:
+        valid = len(restaurant_ref) <= MAX_RESTAURANT_REF
+        if not valid or not re.fullmatch(CATALOG_REF_PATTERN, restaurant_ref):
+            raise NotFound("Restaurant not found.")
+        return await self._restaurant_by_ref(restaurant_ref)
+
+    async def add_favorite(self, restaurant_ref: str) -> FavoriteState:
+        user = await self._user()
+        restaurant = await self._favorite_target(restaurant_ref)
+        state = FavoriteState(restaurant_id=restaurant.external_id, is_favorite=True)
+        saved = await self.session.scalar(
+            select(Favorite.id).where(
+                Favorite.user_id == user.id, Favorite.restaurant_id == restaurant.id
+            )
+        )
+        if saved is None:
+            self.session.add(
+                Favorite(user_id=user.id, restaurant_id=restaurant.id, created_at=self._now())
+            )
+            try:
+                await self.session.commit()
+            except IntegrityError:
+                await self.session.rollback()
+        return state
+
+    async def remove_favorite(self, restaurant_ref: str) -> FavoriteState:
+        user = await self._user()
+        restaurant = await self._favorite_target(restaurant_ref)
+        await self.session.execute(
+            delete(Favorite).where(
+                Favorite.user_id == user.id, Favorite.restaurant_id == restaurant.id
+            )
+        )
+        await self.session.commit()
+        return FavoriteState(restaurant_id=restaurant.external_id, is_favorite=False)
 
     async def _group(self, condition: ColumnElement[bool]) -> GroupOrder:
         group = await self.session.scalar(

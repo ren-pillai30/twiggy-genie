@@ -2,6 +2,7 @@ import type { RestaurantSummary } from '../api/types'
 import { closedLabel, twelveHour } from '../format'
 import { useLanguage } from '../i18n/context'
 import { displayVendorText } from '../vendorText'
+import { HeartButton } from './HeartButton'
 import { ICONS } from './icons'
 import { Button, Icon, StarIcon } from './ui'
 
@@ -27,10 +28,13 @@ export function RestaurantHeader({ restaurant, onAskGenie }: RestaurantHeaderPro
             {restaurant.cuisines.join(', ')} · {restaurant.area ?? restaurant.city}
           </p>
         </div>
-        <p className="flex shrink-0 items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-base font-extrabold text-veg tabular-nums">
-          <StarIcon className="h-4 w-4" />
-          {restaurant.rating.toFixed(1)}
-        </p>
+        <div className="flex shrink-0 items-center gap-2">
+          <p className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-base font-extrabold text-veg tabular-nums">
+            <StarIcon className="h-4 w-4" />
+            {restaurant.rating.toFixed(1)}
+          </p>
+          <HeartButton restaurantId={restaurant.id} name={restaurant.name} />
+        </div>
       </div>
       <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm font-semibold text-ink tabular-nums">
         <span className="flex items-center gap-1.5">

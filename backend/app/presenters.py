@@ -9,7 +9,7 @@ from typing import Any
 from app.enums import OrderStatus
 from app.guardrails import is_redacted, sanitize_vendor_label
 from app.models import Dish, Order, Restaurant
-from app.schemas import CartLine, MenuDish, OrderOut, RestaurantSummary, StatusEvent
+from app.schemas import CartLine, MenuDish, OrderDetail, RestaurantSummary, StatusEvent
 
 CENT = Decimal("0.01")
 
@@ -108,8 +108,8 @@ def menu_dish(dish: Dish, *, safe: bool, reasons: list[str], description: str | 
     )
 
 
-def order_out(order: Order, *, restaurant_ref: str, can_cancel: bool) -> OrderOut:
-    return OrderOut(
+def order_out(order: Order, *, restaurant_ref: str, can_cancel: bool) -> OrderDetail:
+    return OrderDetail(
         order_id=order.id,
         restaurant_id=restaurant_ref,
         restaurant_name=sanitize_vendor_label(order.restaurant_name),
@@ -122,6 +122,7 @@ def order_out(order: Order, *, restaurant_ref: str, can_cancel: bool) -> OrderOu
         eta_minutes=order.eta_minutes,
         estimated_delivery_at=order.placed_at + timedelta(minutes=order.eta_minutes),
         delivery_address=order.delivery_address,
+        delivery_instructions=order.delivery_instructions,
         can_cancel=can_cancel,
     )
 

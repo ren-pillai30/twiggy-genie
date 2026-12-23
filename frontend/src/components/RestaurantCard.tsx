@@ -2,6 +2,7 @@ import { Link } from 'react-router'
 import type { RestaurantSummary } from '../api/types'
 import { closedLabel, rupees } from '../format'
 import { useLanguage } from '../i18n/context'
+import { HeartButton } from './HeartButton'
 import { StarIcon } from './ui'
 
 const TONES = ['#5B3A29', '#7A4A2A', '#3F4B3A', '#8A3B2C', '#4B4237', '#2F4A45', '#6B5130', '#58423F'] as const
@@ -33,42 +34,45 @@ export function RestaurantCard({ restaurant }: { restaurant: RestaurantSummary }
       : `${restaurant.safe_dish_count} ${strings.dishesForYou}`
 
   return (
-    <Link
-      to={`/restaurants/${encodeURIComponent(restaurant.id)}`}
-      className={`lift group block rounded-2xl ${closed ? 'opacity-60 grayscale' : ''}`}
-    >
-      <div
-        className="relative h-[170px] overflow-hidden rounded-2xl"
-        style={{ backgroundColor: toneFor(restaurant.id) }}
+    <div className="lift relative">
+      <Link
+        to={`/restaurants/${encodeURIComponent(restaurant.id)}`}
+        className={`group block rounded-2xl ${closed ? 'opacity-60 grayscale' : ''}`}
       >
-        <span
-          aria-hidden="true"
-          className="absolute right-4 top-2 select-none text-[88px] font-extrabold leading-none tracking-tighter text-white/15"
+        <div
+          className="relative h-[170px] overflow-hidden rounded-2xl"
+          style={{ backgroundColor: toneFor(restaurant.id) }}
         >
-          {initials(restaurant.name)}
-        </span>
-        <span className="absolute left-4 top-4 rounded-md bg-white/90 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#1b1e24]">
-          {restaurant.cuisines[0] ?? restaurant.city}
-        </span>
-        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#1b1e24]/90 via-[#1b1e24]/40 to-transparent px-4 pb-2.5 pt-12">
-          <p className="truncate text-xl font-extrabold uppercase tracking-tight text-white tabular-nums">{highlight}</p>
+          <span
+            aria-hidden="true"
+            className="absolute right-16 top-2 select-none text-[88px] font-extrabold leading-none tracking-tighter text-white/15"
+          >
+            {initials(restaurant.name)}
+          </span>
+          <span className="absolute left-4 top-4 rounded-md bg-white/90 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#1b1e24]">
+            {restaurant.cuisines[0] ?? restaurant.city}
+          </span>
+          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#1b1e24]/90 via-[#1b1e24]/40 to-transparent px-4 pb-2.5 pt-12">
+            <p className="truncate text-xl font-extrabold uppercase tracking-tight text-white tabular-nums">{highlight}</p>
+          </div>
         </div>
-      </div>
-      <div className="px-2 pt-2.5">
-        <h3 className="truncate text-lg font-bold leading-snug tracking-tight text-ink-strong">{restaurant.name}</h3>
-        <p className="mt-0.5 flex items-center gap-1 text-base font-semibold text-ink-strong tabular-nums">
-          <StarIcon />
-          <span>{restaurant.rating.toFixed(1)}</span>
-          <span aria-hidden="true" className="px-0.5">
-            •
-          </span>
-          <span>
-            {restaurant.eta_minutes} {strings.minutes}
-          </span>
-        </p>
-        <p className="mt-0.5 truncate text-[15px] text-muted">{restaurant.cuisines.join(', ')}</p>
-        <p className="truncate text-[15px] text-muted">{restaurant.area ?? restaurant.city}</p>
-      </div>
-    </Link>
+        <div className="px-2 pt-2.5">
+          <h3 className="truncate text-lg font-bold leading-snug tracking-tight text-ink-strong">{restaurant.name}</h3>
+          <p className="mt-0.5 flex items-center gap-1 text-base font-semibold text-ink-strong tabular-nums">
+            <StarIcon />
+            <span>{restaurant.rating.toFixed(1)}</span>
+            <span aria-hidden="true" className="px-0.5">
+              •
+            </span>
+            <span>
+              {restaurant.eta_minutes} {strings.minutes}
+            </span>
+          </p>
+          <p className="mt-0.5 truncate text-[15px] text-muted">{restaurant.cuisines.join(', ')}</p>
+          <p className="truncate text-[15px] text-muted">{restaurant.area ?? restaurant.city}</p>
+        </div>
+      </Link>
+      <HeartButton restaurantId={restaurant.id} name={restaurant.name} className="absolute right-3 top-3" />
+    </div>
   )
 }
