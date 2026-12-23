@@ -4,6 +4,7 @@ import { FavoritesContext, type FavoritesValue } from '../favorites'
 
 interface FavoritesProviderProps {
   token: string
+  revision?: number
   onError: (error: unknown) => void
   children: ReactNode
 }
@@ -18,7 +19,7 @@ function withFavorite(ids: ReadonlySet<string>, id: string, saved: boolean): Set
   return next
 }
 
-export function FavoritesProvider({ token, onError, children }: FavoritesProviderProps) {
+export function FavoritesProvider({ token, revision = 0, onError, children }: FavoritesProviderProps) {
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set())
   const [ready, setReady] = useState(false)
   const pending = useRef(new Set<string>())
@@ -35,7 +36,7 @@ export function FavoritesProvider({ token, onError, children }: FavoritesProvide
         }
       })
     return () => abort.abort()
-  }, [token])
+  }, [token, revision])
 
   const toggle = useCallback(
     async (id: string) => {

@@ -51,6 +51,7 @@ class ToolSpec:
     output_model: type[BaseModel]
     handler: Handler
     mutates_cart: bool = False
+    writes: bool = False
 
 
 async def _search(service: CommerceService, params: SearchRestaurantsRequest) -> BaseModel:

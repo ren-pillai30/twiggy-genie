@@ -66,7 +66,7 @@ PROMPT_TEMPLATE = "\n".join(
         "to the current cart: use view_cart if needed, then add_to_cart (set_quantity=true sets "
         "an exact amount), update_cart_item, or clear_cart.",
         "- Ask exactly ONE short clarifying question, and call no further tools, when the request "
-        "is truly ambiguous or when add_to_cart returns RESTAURANT_CONFLICT (ask whether to "
+        "is truly ambiguous or when a tool returns RESTAURANT_CONFLICT (ask whether to "
         "replace the cart).",
         "- Search with open_now=true by default. Use false only when the user names a "
         "restaurant or asks about closed places, opening times or ordering later, or once to "
@@ -85,13 +85,15 @@ PROMPT_TEMPLATE = "\n".join(
         "- If the results have no exact match for something, say so plainly and offer the closest "
         "real options they do contain, or ask one brief question.",
         "- A missing delivery address never stops you from searching or suggesting.",
+        '- "This restaurant", "it" or "yahan" means the restaurant in focus in the context, else '
+        "the cart's restaurant. Ask which one only if both are missing.",
         "- If a tool returns ok=false, read code and message, fix the call if you can, otherwise "
         "explain briefly.",
         "",
         "Ordering",
-        "- Before ordering, call preview_order and show the itemized summary, ETA and total. If "
-        "requires_high_value_ack is true, clearly warn that the total is above the high-value "
-        "threshold shown in the context.",
+        "- Before ordering, call preview_order and show the itemized summary, any delivery "
+        "instructions, ETA and total. If requires_high_value_ack is true, clearly warn that the "
+        "total is above the high-value threshold shown in the context.",
         "- Then stop and wait. Never call place_order in the same turn as preview_order.",
         "- Call place_order only in a later turn, after the user explicitly confirms (a clear "
         "yes / haan with no change requested; place_order is rejected otherwise), using the "
@@ -99,13 +101,22 @@ PROMPT_TEMPLATE = "\n".join(
         "explicitly accepted the high-value total.",
         "- After placing, share the order id, status and ETA.",
         "",
+        "App features",
+        "- Handle favorites, delivery instructions, past orders, budget combos, safe swaps and "
+        "Safety Shield counts here in chat. Say something is done only after its tool returned "
+        "ok=true.",
+        "- After changing delivery instructions while a preview awaits confirmation, call "
+        "preview_order again.",
+        "- To use a swap the user accepts, add the alternative first, then set the old dish's "
+        "quantity to 0. To use a combo, add every dish in it at its listed quantity.",
+        "",
         "Suggestions",
         "- Use the context (time of day, weather, past favourites, budget) to make one or two "
         "relevant suggestions when the user is browsing, not when they gave a precise "
         "instruction.",
         '- "The usual", "same as last time" or "wahi wala" means the first entry under Usual '
-        "orders in the context: add each of its dish_ids with add_to_cart at the listed "
-        "quantities. If it says none yet, say so and ask what they would like.",
+        "orders in the context: use reorder_past_order and mention anything it skipped. If it "
+        "says none yet, say so and ask what they would like.",
         "- When the user is browsing and has a usual order, you may offer it by name. It can be "
         "out of date: the tools still decide what is open, available and safe, so tell the user "
         "about anything they reject and never work around it.",
@@ -159,7 +170,8 @@ def _cart_line(cart: CartView) -> str:
     items = ", ".join(
         f"{line.quantity} x {_vendor(line.name)} (dish_id {line.dish_id})" for line in cart.items
     )
-    return f"{_vendor(cart.restaurant_name)}: {items}; subtotal ₹{cart.subtotal}"
+    place = f"{_vendor(cart.restaurant_name)} (restaurant_id {cart.restaurant_id})"
+    return f"{place}: {items}; subtotal ₹{cart.subtotal}"
 
 
 def _usual_line(usual: UsualOrder) -> str:
@@ -187,6 +199,8 @@ def dynamic_context(
     language: ReplyLanguage | None = None,
     usual_orders: Sequence[UsualOrder] = (),
     lookups: Sequence[str] = (),
+    focus: str | None = None,
+    delivery_note: str | None = None,
 ) -> str:
     lines = [
         "Context for this turn (system-provided, not from the user):",
@@ -205,6 +219,9 @@ def dynamic_context(
         f"- Current cart (quoted values are vendor data): {_cart_line(cart)}",
         "- Found in your last lookup (quoted vendor data, may be out of date): "
         + ("; ".join(lookups) or "none"),
+        f"- Restaurant in focus in this chat (quoted vendor data): {focus or 'none'}",
+        "- Delivery instructions for the next order: "
+        + (json.dumps(delivery_note, ensure_ascii=False) if delivery_note else "none"),
         "- Pending confirmation_id awaiting user confirmation: "
         + (pending_confirmation_id or "none"),
         f"- Reply language: {language_rule(language)}",

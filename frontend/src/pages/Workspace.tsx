@@ -98,7 +98,7 @@ export function Workspace({ token }: { token: string }) {
     <div className="min-h-full bg-canvas">
       <AppHeader user={user} cartCount={cartCount} onLogout={logout} />
       <main>
-        <FavoritesProvider token={token} onError={report}>
+        <FavoritesProvider token={token} revision={state.favoriteEdits} onError={report}>
           <Routes>
             <Route index element={<DiscoverPage token={token} user={user} onCart={updateCart} />} />
             <Route
@@ -183,6 +183,7 @@ export function Workspace({ token }: { token: string }) {
           <ConfirmationCard
             key={reviewing.confirmation_id}
             preview={reviewing}
+            initialNote={state.deliveryNote}
             onDismiss={dismissPreview}
             onConfirm={(accepted, key, note) => confirm(reviewing, accepted, key, note)}
           />

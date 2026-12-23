@@ -114,8 +114,7 @@ export function useGenie(token: string): GenieControls {
     async (preview: PreviewOrderResponse, highValueAccepted: boolean, key: string, note: string) => {
       try {
         const order = await api.placeOrder(token, preview.confirmation_id, highValueAccepted, key, note)
-        dispatch({ type: 'order_set', order })
-        dispatch({ type: 'preview_cleared' })
+        dispatch({ type: 'order_confirmed', order })
         dispatch({
           type: 'notice',
           id: crypto.randomUUID(),

@@ -80,7 +80,7 @@ export function GeniePane({ entries, streaming, initialDraft, onSend, onStop }: 
 
   return (
     <section
-      className="flex h-[calc(100dvh-var(--header-h)-2rem)] min-h-[420px] flex-col rounded-2xl border border-line bg-canvas shadow-[var(--shadow-card)] sm:h-[calc(100dvh-var(--header-h)-2.5rem)]"
+      className="flex max-h-[max(420px,calc(100dvh-var(--header-h)-2rem))] flex-col self-start rounded-2xl border border-line bg-canvas shadow-[var(--shadow-card)] sm:max-h-[max(420px,calc(100dvh-var(--header-h)-2.5rem))] lg:sticky lg:top-[calc(var(--header-h)+1.25rem)]"
       aria-label={strings.genie}
     >
       <header className="flex items-center gap-3 border-b border-line px-5 py-4">
@@ -93,7 +93,7 @@ export function GeniePane({ entries, streaming, initialDraft, onSend, onStop }: 
         </div>
         <LanguageToggle compact className="lg:hidden" />
       </header>
-      <div ref={scroller} className="flex-1 space-y-3 overflow-y-auto px-5 py-5" aria-live="polite">
+      <div ref={scroller} className="min-h-0 flex-auto space-y-3 overflow-y-auto px-5 py-5" aria-live="polite">
         {entries.length === 0 ? (
           <div className="space-y-5 pt-4">
             <p className="max-w-md text-[17px] font-semibold leading-snug text-ink">{strings.emptyChat}</p>

@@ -88,6 +88,25 @@ describe('genieReducer', () => {
     expect(placed.preview).toBeNull()
   })
 
+  it('keeps the delivery note until the order is placed and counts favorite edits', () => {
+    const result = (name: string, ok: boolean, data: unknown) => ({
+      type: 'tool_result' as const,
+      data: { id: name, name, ok, data, code: null, message: null, details: null },
+    })
+    const state = run([
+      result('set_delivery_instructions', true, { delivery_instructions: 'Ring twice' }),
+      result('add_favorite', true, { restaurant_id: 'r1', is_favorite: true }),
+      result('add_favorite', false, null),
+    ])
+    expect(state.deliveryNote).toBe('Ring twice')
+    expect(state.favoriteEdits).toBe(1)
+    const order = { order_id: 'o1', status: 'PLACED' } as OrderOut
+    expect(genieReducer(state, { type: 'order_set', order }).deliveryNote).toBe('Ring twice')
+    expect(genieReducer(state, { type: 'order_confirmed', order }).deliveryNote).toBe('')
+    const cleared = run([result('set_delivery_instructions', true, { delivery_instructions: null })])
+    expect(cleared.deliveryNote).toBe('')
+  })
+
   it('drops empty replies and interrupts running tools when the stream ends', () => {
     const state = genieReducer(
       run([{ type: 'tool_call', data: { id: 't1', name: 'view_cart', args: {} } }]),

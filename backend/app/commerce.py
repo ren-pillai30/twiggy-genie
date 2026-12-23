@@ -108,6 +108,7 @@ from app.schemas import (
     PublicGroupOrderOut,
     ReorderResponse,
     RestaurantSummary,
+    SafeSwap,
     SafetyShield,
     SearchRestaurantsRequest,
     SearchRestaurantsResponse,
@@ -667,6 +668,40 @@ class CommerceService:
             ]
         )
 
+    async def _pick_safe_swap(
+        self,
+        user: User,
+        current: Dish,
+        kind: SwapKind,
+        rows: Sequence[tuple[CartItem, Dish, Restaurant]],
+    ) -> Dish | None:
+        menu = await self.session.scalars(
+            select(Dish).where(
+                Dish.restaurant_id == current.restaurant_id,
+                Dish.is_available.is_(True),
+                Dish.id.not_in({dish.id for _, dish, _ in rows}),
+            )
+        )
+        safe = self._safe_dishes(menu.all(), self._diets(user), user.allergens)
+        return pick_swap(kind, current, safe)
+
+    async def find_safe_swap(self, dish_ref: str, kind: SwapKind) -> SafeSwap:
+        user = await self._user()
+        current = await self.session.scalar(
+            select(Dish).options(selectinload(Dish.restaurant)).where(Dish.external_id == dish_ref)
+        )
+        if current is None:
+            raise NotFound("Dish not found.")
+        self._ensure_open(current.restaurant, self._now())
+        option = await self._pick_safe_swap(user, current, kind, await self._cart_rows(user.id))
+        return SafeSwap(
+            restaurant_id=current.restaurant.external_id,
+            restaurant_name=sanitize_vendor_label(current.restaurant.name),
+            current=presenters.cart_line(current, 1),
+            preference=kind,
+            alternative=presenters.cart_line(option, 1) if option else None,
+        )
+
     async def swap_cart_item(self, dish_ref: str, kind: SwapKind) -> SwapResponse:
         user = await self._user()
         rows = await self._cart_rows(user.id)
@@ -675,16 +710,7 @@ class CommerceService:
             raise NotFound("Cart item not found.")
         item, current, restaurant = row
         self._ensure_open(restaurant, self._now())
-        in_cart = {dish.id for _, dish, _ in rows}
-        menu = await self.session.scalars(
-            select(Dish).where(
-                Dish.restaurant_id == restaurant.id,
-                Dish.is_available.is_(True),
-                Dish.id.not_in(in_cart),
-            )
-        )
-        safe = self._safe_dishes(menu.all(), self._diets(user), user.allergens)
-        replacement = pick_swap(kind, current, safe)
+        replacement = await self._pick_safe_swap(user, current, kind, rows)
         if replacement is None:
             return SwapResponse(cart=self._cart_view(rows), replacement=None)
         self._check_dish(user, replacement)
@@ -1070,6 +1096,46 @@ class CommerceService:
             else self._cart_view(await self._cart_rows(user.id))
         )
         return ReorderResponse(cart=cart, added_count=len(allowed), skipped=skipped)
+
+    async def _past_order_id(self, reference: str | None) -> uuid.UUID:
+        if not reference:
+            usual = (await self.usual_orders(1)).usuals
+            if not usual:
+                raise NotFound("There are no past orders to repeat yet.")
+            return usual[0].order_id
+        try:
+            return uuid.UUID(reference)
+        except ValueError:
+            pass
+        orders = await self._past_orders(await self._user())
+        found = await self.session.scalars(
+            select(Restaurant).where(Restaurant.id.in_({order.restaurant_id for order in orders}))
+        )
+        wanted = reference.casefold()
+        known = {row.id: row for row in found}
+        names = {key: sanitize_vendor_label(row.name) for key, row in known.items()}
+        refs = {key: row.external_id for key, row in known.items()}
+        exact = [key for key in names if wanted in (refs[key].casefold(), names[key].casefold())]
+        matches = exact or [key for key, name in names.items() if wanted in name.casefold()]
+        if len(matches) > 1:
+            raise ValidationFailed(
+                "Several past restaurants match. Ask which one.",
+                details={"matches": [f"{names[key]} ({refs[key]})" for key in matches]},
+            )
+        if not matches:
+            raise NotFound("No past order matches that order id or restaurant.")
+        return next(order.id for order in orders if order.restaurant_id == matches[0])
+
+    async def reorder_past(self, reference: str | None, replace_cart: bool) -> ReorderResponse:
+        return await self.reorder(await self._past_order_id(reference), replace_cart)
+
+    async def ordered_since(self, moment: datetime) -> bool:
+        found = await self.session.scalar(
+            select(Order.id)
+            .where(Order.user_id == current_user_id(), Order.created_at > moment)
+            .limit(1)
+        )
+        return found is not None
 
     async def cancel_order(self, order_id: uuid.UUID) -> OrderDetail:
         await self._user()

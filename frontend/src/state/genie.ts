@@ -31,6 +31,8 @@ export interface GenieState {
   cart: CartView | null
   cartLoading: boolean
   preview: PreviewOrderResponse | null
+  deliveryNote: string
+  favoriteEdits: number
   order: OrderOut | null
   streaming: boolean
   usage: TokenUsage
@@ -47,8 +49,10 @@ export type GenieAction =
   | { type: 'preview_loaded'; preview: PreviewOrderResponse }
   | { type: 'preview_cleared' }
   | { type: 'order_set'; order: OrderOut }
+  | { type: 'order_confirmed'; order: OrderOut }
   | { type: 'reset' }
 
+const FAVORITE_EDITS = new Set(['add_favorite', 'remove_favorite'])
 const NO_USAGE: TokenUsage = { prompt_tokens: 0, output_tokens: 0 }
 
 export const initialGenieState: GenieState = {
@@ -58,6 +62,8 @@ export const initialGenieState: GenieState = {
   cart: null,
   cartLoading: true,
   preview: null,
+  deliveryNote: '',
+  favoriteEdits: 0,
   order: null,
   streaming: false,
   usage: NO_USAGE,
@@ -72,6 +78,15 @@ function isPreview(value: unknown): value is PreviewOrderResponse {
     'items' in value &&
     'total_amount' in value
   )
+}
+
+function noteFrom(value: unknown): string {
+  return typeof value === 'object' &&
+    value !== null &&
+    'delivery_instructions' in value &&
+    typeof value.delivery_instructions === 'string'
+    ? value.delivery_instructions
+    : ''
 }
 
 function appendToReply(entries: ChatEntry[], text: string): ChatEntry[] {
@@ -124,12 +139,19 @@ function applyEvent(state: GenieState, event: ChatEvent, at: number): GenieState
         event.data.name === 'preview_order' && event.data.ok && isPreview(event.data.data)
           ? event.data.data
           : state.preview
-      return { ...state, trace, preview }
+      const { name, ok, data } = event.data
+      return {
+        ...state,
+        trace,
+        preview,
+        deliveryNote: ok && name === 'set_delivery_instructions' ? noteFrom(data) : state.deliveryNote,
+        favoriteEdits: state.favoriteEdits + (ok && FAVORITE_EDITS.has(name) ? 1 : 0),
+      }
     }
     case 'cart_updated':
       return { ...state, cart: event.data.cart, cartLoading: false, preview: null }
     case 'order_placed':
-      return { ...state, order: event.data.order, preview: null }
+      return { ...state, order: event.data.order, preview: null, deliveryNote: '' }
     case 'error':
       return {
         ...state,
@@ -193,6 +215,8 @@ export function genieReducer(state: GenieState, action: GenieAction): GenieState
       return { ...state, preview: null }
     case 'order_set':
       return { ...state, order: action.order }
+    case 'order_confirmed':
+      return { ...state, order: action.order, preview: null, deliveryNote: '' }
     case 'reset':
       return initialGenieState
   }

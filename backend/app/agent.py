@@ -4,13 +4,24 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from typing import Any, Protocol
 
 from app.auth import bind_user
 from app.commerce import Clock
 from app.config import Settings
 from app.enums import ChatRole, ReplyLanguage
-from app.genie_tools import GENIE_TOOLS, brief, llm_payload
+from app.genie_tools import (
+    CATALOG_TOOLS,
+    DELIVERY_NOTE,
+    GENIE_TOOLS,
+    PLACE,
+    PREVIEW,
+    brief,
+    focus_restaurant,
+    llm_payload,
+    with_delivery_note,
+)
 from app.guardrails import is_explicit_confirmation
 from app.llm import LLMClient, LLMError, LLMMessage, TextDelta, ToolCall, Usage
 from app.prompts import dynamic_context, synthesis_context, system_prompt
@@ -23,6 +34,7 @@ logger = logging.getLogger("twiggy.agent")
 Emit = Callable[[str, dict[str, Any]], Awaitable[None]]
 
 LIMIT_CODE = "TOOL_LIMIT_REACHED"
+NOTE_KEY = "delivery_note"
 PENDING_KEY = "pending_confirmation_id"
 TIMEOUT_REPLY = "Sorry, that took too long. Please try again."
 UNAVAILABLE_REPLY = "Sorry, I can't reach the assistant right now. Please try again shortly."
@@ -32,9 +44,32 @@ class WeatherProvider(Protocol):
     async def current(self, lat: object, lng: object) -> Weather | None: ...
 
 
+@dataclass(frozen=True)
+class DeliveryNote:
+    text: str
+    set_at: datetime
+
+    def as_meta(self) -> dict[str, str]:
+        return {"text": self.text, "set_at": self.set_at.isoformat()}
+
+    @classmethod
+    def from_meta(cls, value: dict[str, str] | None) -> "DeliveryNote | None":
+        return cls(value["text"], datetime.fromisoformat(value["set_at"])) if value else None
+
+
+@dataclass
+class ChatMemory:
+    messages: list[LLMMessage] = field(default_factory=list)
+    pending: str | None = None
+    lookups: list[str] = field(default_factory=list)
+    focus: str | None = None
+    note: DeliveryNote | None = None
+
+
 @dataclass
 class TurnState:
     pending_in: str | None
+    note: DeliveryNote | None = None
     language: ReplyLanguage | None = None
     user_confirmed: bool = False
     tool_calls: int = 0
@@ -58,7 +93,7 @@ def _condense_catalog(messages: list[LLMMessage], keep: int) -> None:
     full: set[str] = set()
     for index in range(len(messages) - 1, -1, -1):
         call, payload = messages[index].tool_call, messages[index].tool_result
-        if call is None or payload is None or "data" not in payload:
+        if call is None or call.name not in CATALOG_TOOLS or not payload or "data" not in payload:
             continue
         summary = brief(call.name, payload)
         if summary is None:
@@ -71,13 +106,21 @@ def _condense_catalog(messages: list[LLMMessage], keep: int) -> None:
 
 
 def _record(call: ToolCall, result: ToolResult[Any]) -> ChatHistoryItem:
-    seen = brief(call.name, llm_payload(call.name, result))
+    payload = llm_payload(call.name, result)
+    seen, focus = brief(call.name, payload), focus_restaurant(payload)
     summary = {"name": call.name, "ok": result.ok, "code": result.code}
     return ChatHistoryItem(
         role=ChatRole.TOOL,
         content=json.dumps(summary),
         tool_calls=[
-            {"id": call.id, "name": call.name, "args": call.args, **summary, "brief": seen}
+            {
+                "id": call.id,
+                "name": call.name,
+                "args": call.args,
+                **summary,
+                "brief": seen,
+                "focus": focus,
+            }
         ],
     )
 
@@ -104,34 +147,37 @@ class GenieAgent:
         self.tools_by_name = {spec.name: spec for spec in self.tools}
         self.runner = ToolRunner(factory)
 
-    async def _history(
-        self, session_id: uuid.UUID
-    ) -> tuple[list[LLMMessage], str | None, list[str]]:
+    async def _history(self, session_id: uuid.UUID) -> ChatMemory:
         async with self.factory() as service:
             items = await service.chat_history(session_id, self.settings.agent_history_messages)
-        messages: list[LLMMessage] = []
-        pending: str | None = None
-        lookups: list[str] = []
+        memory = ChatMemory()
+        messages = memory.messages
         turn_lookups: list[str] = []
         for item in items:
             if item.role is ChatRole.USER and item.content:
                 messages.append(LLMMessage(role="user", text=item.content))
             elif item.role is ChatRole.TOOL:
-                found = [str(call["brief"]) for call in item.tool_calls or [] if call.get("brief")]
-                turn_lookups.extend(found)
+                for call in item.tool_calls or []:
+                    if call.get("brief"):
+                        turn_lookups.append(str(call["brief"]))
+                    memory.focus = call.get("focus") or memory.focus
             elif item.role is ChatRole.ASSISTANT:
-                lookups = turn_lookups or lookups
+                memory.lookups = turn_lookups[-1:] or memory.lookups
                 turn_lookups = []
-                pending = (item.meta or {}).get(PENDING_KEY)
+                meta = item.meta or {}
+                memory.pending = meta.get(PENDING_KEY)
+                memory.note = DeliveryNote.from_meta(meta.get(NOTE_KEY))
                 if item.content:
                     messages.append(LLMMessage(role="assistant", text=item.content))
         while messages and messages[0].role != "user":
             messages.pop(0)
-        return messages, pending, lookups[-1:]
+        if memory.note is not None:
+            async with self.factory() as service:
+                if await service.ordered_since(memory.note.set_at):
+                    memory.note = None
+        return memory
 
-    async def _context(
-        self, pending: str | None, language: ReplyLanguage | None, lookups: Sequence[str]
-    ) -> str:
+    async def _context(self, memory: ChatMemory, language: ReplyLanguage | None) -> str:
         async with self.factory() as service:
             profile = await service.agent_profile()
             past = await service.top_past_dishes(3)
@@ -148,10 +194,12 @@ class GenieAgent:
             past_dishes=past,
             usual_orders=usual.usuals,
             cart=cart,
-            pending_confirmation_id=pending,
+            pending_confirmation_id=memory.pending,
             high_value_threshold=self.settings.high_value_threshold,
             language=language,
-            lookups=lookups,
+            lookups=memory.lookups,
+            focus=memory.focus,
+            delivery_note=memory.note.text if memory.note else None,
         )
 
     async def _complete(
@@ -231,9 +279,10 @@ class GenieAgent:
         seen_at, earlier = state.seen.get(key, (-1, None))
         if earlier is not None and seen_at == state.cart_version:
             return earlier
-        result = await self.runner.run(spec, call.args, user_id=user_id, request_id=request_id)
-        placing = spec.name == "place_order"
-        if result.ok and (spec.mutates_cart or placing):
+        noted = with_delivery_note(spec, state.note.text if state.note else None)
+        result = await self.runner.run(noted, call.args, user_id=user_id, request_id=request_id)
+        placing = spec.name == PLACE
+        if result.ok and (spec.mutates_cart or spec.writes or placing):
             state.cart_version += 1
         if not placing and result.code != "INTERNAL_ERROR":
             state.seen[key] = (state.cart_version, result)
@@ -262,13 +311,17 @@ class GenieAgent:
         payload = result.model_dump(mode="json")
         await emit("tool_result", {"id": call.id, "name": call.name, **payload})
         if result.ok and spec is not None:
-            if spec.name == "preview_order":
+            if spec.name == DELIVERY_NOTE:
+                text = payload["data"]["delivery_instructions"]
+                state.note = DeliveryNote(text, self.clock()) if text else None
+            if spec.name == PREVIEW:
                 state.previewed = str(payload["data"]["confirmation_id"])
-            if spec.name == "place_order":
+            if spec.name == PLACE:
                 state.placed = True
+                state.note = None
                 await emit("order_placed", {"order": payload["data"]})
             if spec.mutates_cart:
-                await emit("cart_updated", {"cart": payload["data"]})
+                await emit("cart_updated", {"cart": payload["data"].get("cart", payload["data"])})
         state.records.append(_record(call, result))
         return result
 
@@ -325,7 +378,11 @@ class GenieAgent:
         assistant = ChatHistoryItem(
             role=ChatRole.ASSISTANT,
             content=state.text,
-            meta={PENDING_KEY: pending, "tool_calls": state.tool_calls},
+            meta={
+                PENDING_KEY: pending,
+                NOTE_KEY: state.note.as_meta() if state.note else None,
+                "tool_calls": state.tool_calls,
+            },
         )
         user = ChatHistoryItem(role=ChatRole.USER, content=message)
         async with self.factory() as service:
@@ -354,16 +411,17 @@ class GenieAgent:
             )
             await emit("done", {"session_id": str(session_id), "tool_calls": 0})
             return
-        history, pending, lookups = await self._history(session_id)
+        memory = await self._history(session_id)
         state = TurnState(
-            pending_in=pending,
+            pending_in=memory.pending,
+            note=memory.note,
             language=language,
             user_confirmed=is_explicit_confirmation(text),
         )
         try:
             async with asyncio.timeout(self.settings.agent_turn_timeout_seconds):
-                context = await self._context(pending, language, lookups)
-                messages = [*history, LLMMessage(role="user", text=text)]
+                context = await self._context(memory, language)
+                messages = [*memory.messages, LLMMessage(role="user", text=text)]
                 await self._loop(
                     state, messages, context, user_id=user_id, request_id=request_id, emit=emit
                 )

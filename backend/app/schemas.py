@@ -376,6 +376,14 @@ class SwapResponse(BaseModel):
     replacement: CartLine | None
 
 
+class SafeSwap(BaseModel):
+    restaurant_id: str
+    restaurant_name: str
+    current: CartLine
+    preference: SwapKind
+    alternative: CartLine | None
+
+
 class ComboQuery(StrictModel):
     budget: Annotated[Decimal, Field(ge=1, le=100_000, decimal_places=2)]
     people: Annotated[int, Field(ge=1, le=2)] = 1

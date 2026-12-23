@@ -265,7 +265,7 @@ Genie now sends the model paged, slimmer search and menu results, shortens older
 | Intents passed | 9/10 (failed: 2) | 9/10 (failed: 2) |
 | Constraint violations | 0 | 0 |
 
-The 40-intent table above predates this change.
+The 40-intent table above predates this change. The eight in-chat feature tools were added after these runs and make each model call larger, so current totals are somewhat higher.
 
 ### Rerun after the 2026-12-22 changes (partial)
 
@@ -305,6 +305,7 @@ The run happened between 03:40 and 04:19 IST, when every restaurant in the datas
 - **Split bill.** A group order shows what each person owes. Once it is placed, the bill has a test-only UPI QR per person that opens `/pay/{order}?participant=…&amount=…`. Later cart edits are followed, and anything nobody in the group added is listed separately (`GET /api/orders/{order_id}/split`).
 - **Safety Shield.** Menus show unsafe dishes with the reason they are blocked, and they can't be added. The Profile page counts how many dishes in the user's city the guardrails block (`GET /api/safety-shield`). It counts dishes, not attempts.
 - **Safe swap.** Cart items offer "Less spicy", "Cheaper" and "Veg alternative" where they make sense. The server picks a safe dish from the same restaurant (`POST /api/cart/items/{dish_id}/swap`).
+- **App features in chat.** Genie can manage favorites, set delivery instructions, repeat a past order, find budget combos and safe swaps, and read Safety Shield counts. These eight tools exist only inside Genie (`FEATURE_TOOLS` in `backend/app/genie_tools.py`) and call the same user-scoped service methods as the app; `/mcp` still exposes exactly the original 8 tools. A delivery note set in chat is stored with that chat, shown in the order preview, pre-filled at checkout and used for the next order only.
 - **Combo builder.** Give a budget and one or two people, and it finds a main for each person plus a shared side or drink from open restaurants in the user's city (`GET /api/combos`). The dataset has no course field, so the course is inferred from the dish name in `backend/app/dish_choice.py`.
 - **Route line.** The order tracker moves a rider along an inline SVG route as live status events arrive, and stops where an order is cancelled.
 - **Tool trace.** Every tool call shows its arguments, result code and duration, along with the model's own token counts, split into in and out for the last turn and the whole chat.

@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from app.agent import GenieAgent
 from app.auth import bind_user, decode_access_token
 from app.config import Settings
+from app.genie_tools import GENIE_TOOLS
 from app.llm import LLMError, LLMMessage, StreamItem, TextDelta, Usage
 from app.models import Order
 from app.weather import OPEN_METEO_FORECAST_URL, Weather, WeatherClient
@@ -135,7 +136,7 @@ async def test_tool_calls_are_capped_at_eight(app: FastAPI, eval_user: TokenFact
     events = await harness.turn("keep checking my cart")
     assert len(named(events, "tool_call")) == 8
     assert named(events, "done")[0]["tool_calls"] == 8
-    assert all(len(entry.tool_names) == 10 for entry in llm.calls[:8])
+    assert all(len(entry.tool_names) == len(GENIE_TOOLS) for entry in llm.calls[:8])
     assert llm.calls[8:]
     assert all(entry.tool_names == [] for entry in llm.calls[8:])
 

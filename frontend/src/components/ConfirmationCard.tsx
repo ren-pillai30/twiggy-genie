@@ -8,14 +8,15 @@ import { Button, Label } from './ui'
 
 interface ConfirmationCardProps {
   preview: PreviewOrderResponse
+  initialNote?: string
   onConfirm: (highValueAccepted: boolean, idempotencyKey: string, note?: string) => Promise<void>
   onDismiss: () => void
 }
 
-export function ConfirmationCard({ preview, onConfirm, onDismiss }: ConfirmationCardProps) {
+export function ConfirmationCard({ preview, initialNote = '', onConfirm, onDismiss }: ConfirmationCardProps) {
   const { strings } = useLanguage()
   const [accepted, setAccepted] = useState(false)
-  const [note, setNote] = useState('')
+  const [note, setNote] = useState(initialNote)
   const [submitting, setSubmitting] = useState(false)
   const idempotencyKey = useMemo(() => crypto.randomUUID(), [])
   const blocked = preview.requires_high_value_ack && !accepted

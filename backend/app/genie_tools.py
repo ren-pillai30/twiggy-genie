@@ -3,17 +3,43 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Annotated, Any, TypeVar
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field, StringConstraints
 
 from app.commerce import CommerceService
-from app.enums import DishDiet
-from app.guardrails import sanitize_vendor_label
-from app.schemas import GetMenuInput, MenuResponse, SearchRestaurantsRequest, ToolResult
+from app.enums import DishDiet, SwapKind
+from app.guardrails import clean_note, sanitize_vendor_label
+from app.schemas import (
+    MAX_DELIVERY_INSTRUCTIONS,
+    ComboList,
+    ComboQuery,
+    DishRef,
+    EmptyInput,
+    FavoriteList,
+    FavoriteState,
+    GetMenuInput,
+    MenuResponse,
+    OrderDetail,
+    PlaceOrderRequest,
+    PreviewOrderResponse,
+    ReorderResponse,
+    RestaurantRef,
+    SafeSwap,
+    SafetyShield,
+    SearchRestaurantsRequest,
+    StrictModel,
+    ToolResult,
+)
 from app.schemas import SearchRestaurantsResponse as SearchResponse
 from app.tools import AGENT_TOOLS, ToolSpec
 
 SEARCH = "search_restaurants"
 MENU = "get_menu"
+PREVIEW = "preview_order"
+PLACE = "place_order"
+DELIVERY_NOTE = "set_delivery_instructions"
+FAVORITES = "list_favorites"
+COMBOS = "build_budget_combo"
+SWAP = "find_safe_swap"
 CATALOG_TOOLS = frozenset({SEARCH, MENU})
 BRIEF_ITEMS = 5
 MAX_PAGE = 50
@@ -41,6 +67,38 @@ class GenieMenuPage(MenuResponse):
     page: int
     total: int
     more: bool
+
+
+class FavoriteInput(StrictModel):
+    restaurant_id: RestaurantRef
+
+
+class DeliveryNoteInput(StrictModel):
+    note: Annotated[
+        str,
+        BeforeValidator(lambda value: clean_note(value) if isinstance(value, str) else value),
+        Field(max_length=MAX_DELIVERY_INSTRUCTIONS),
+    ]
+
+
+class DeliveryNoteState(BaseModel):
+    delivery_instructions: str | None
+
+
+class ReorderInput(StrictModel):
+    order_id_or_restaurant: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None
+    ) = None
+    replace_cart: bool = False
+
+
+class SafeSwapInput(StrictModel):
+    dish_id: DishRef
+    preference: SwapKind
+
+
+class GeniePreview(PreviewOrderResponse):
+    delivery_instructions: str | None
 
 
 def _page(items: Sequence[T], page: int, size: int) -> tuple[list[T], bool]:
@@ -79,6 +137,120 @@ async def _menu(service: CommerceService, params: GenieMenuInput) -> BaseModel:
     )
 
 
+async def _list_favorites(service: CommerceService, _: EmptyInput) -> BaseModel:
+    return await service.list_favorites()
+
+
+async def _add_favorite(service: CommerceService, params: FavoriteInput) -> BaseModel:
+    return await service.add_favorite(params.restaurant_id)
+
+
+async def _remove_favorite(service: CommerceService, params: FavoriteInput) -> BaseModel:
+    return await service.remove_favorite(params.restaurant_id)
+
+
+async def _set_note(_: CommerceService, params: DeliveryNoteInput) -> BaseModel:
+    return DeliveryNoteState(delivery_instructions=params.note or None)
+
+
+async def _reorder(service: CommerceService, params: ReorderInput) -> BaseModel:
+    return await service.reorder_past(params.order_id_or_restaurant, params.replace_cart)
+
+
+async def _combos(service: CommerceService, params: ComboQuery) -> BaseModel:
+    return await service.find_combos(params.budget, params.people)
+
+
+async def _find_swap(service: CommerceService, params: SafeSwapInput) -> BaseModel:
+    return await service.find_safe_swap(params.dish_id, params.preference)
+
+
+async def _shield(service: CommerceService, _: EmptyInput) -> BaseModel:
+    return await service.safety_shield()
+
+
+def with_delivery_note(spec: ToolSpec, note: str | None) -> ToolSpec:
+    async def preview(service: CommerceService, _: EmptyInput) -> BaseModel:
+        shown = await service.preview_order()
+        return GeniePreview(**shown.model_dump(), delivery_instructions=note)
+
+    async def place(service: CommerceService, params: PlaceOrderRequest) -> BaseModel:
+        return await service.place_order(params, delivery_instructions=note)
+
+    if spec.name == PREVIEW:
+        return replace(spec, handler=preview, output_model=GeniePreview)
+    if spec.name == PLACE:
+        return replace(spec, handler=place, output_model=OrderDetail)
+    return spec
+
+
+FEATURE_TOOLS: tuple[ToolSpec, ...] = (
+    ToolSpec(
+        FAVORITES,
+        "List the user's favorite restaurants.",
+        EmptyInput,
+        FavoriteList,
+        _list_favorites,
+    ),
+    ToolSpec(
+        "add_favorite",
+        "Save a favorite restaurant.",
+        FavoriteInput,
+        FavoriteState,
+        _add_favorite,
+        writes=True,
+    ),
+    ToolSpec(
+        "remove_favorite",
+        "Remove a favorite restaurant.",
+        FavoriteInput,
+        FavoriteState,
+        _remove_favorite,
+        writes=True,
+    ),
+    ToolSpec(
+        DELIVERY_NOTE,
+        f"Set the rider's note for the next order, up to {MAX_DELIVERY_INSTRUCTIONS} characters. "
+        "It replaces the earlier note; empty clears it.",
+        DeliveryNoteInput,
+        DeliveryNoteState,
+        _set_note,
+        writes=True,
+    ),
+    ToolSpec(
+        "reorder_past_order",
+        "Put a past order back in the cart by order id, restaurant id or name; omit it for the "
+        "usual order. skipped lists blocked items and why. Set replace_cart=true only after the "
+        "user agrees.",
+        ReorderInput,
+        ReorderResponse,
+        _reorder,
+        mutates_cart=True,
+    ),
+    ToolSpec(
+        COMBOS,
+        "Find safe main and side combos at open restaurants in the user's city. budget is the "
+        "total in rupees; people is 1 or 2.",
+        ComboQuery,
+        ComboList,
+        _combos,
+    ),
+    ToolSpec(
+        SWAP,
+        "Find a safe alternative to a dish at the same restaurant. It does not change the cart.",
+        SafeSwapInput,
+        SafeSwap,
+        _find_swap,
+    ),
+    ToolSpec(
+        "get_safety_shield_stats",
+        "Count the dishes in the user's city that their diet and allergens block.",
+        EmptyInput,
+        SafetyShield,
+        _shield,
+    ),
+)
+
 _OVERRIDES: dict[str, dict[str, Any]] = {
     SEARCH: {
         "description": "Find restaurants with dishes that are safe for the user's diet and "
@@ -97,8 +269,8 @@ _OVERRIDES: dict[str, dict[str, Any]] = {
     },
 }
 
-GENIE_TOOLS: tuple[ToolSpec, ...] = tuple(
-    replace(spec, **_OVERRIDES.get(spec.name, {})) for spec in AGENT_TOOLS
+GENIE_TOOLS: tuple[ToolSpec, ...] = (
+    tuple(replace(spec, **_OVERRIDES.get(spec.name, {})) for spec in AGENT_TOOLS) + FEATURE_TOOLS
 )
 
 
@@ -178,10 +350,60 @@ def _label(row: Payload) -> str:
     return f"{json.dumps(sanitize_vendor_label(row['name']), ensure_ascii=False)} ({row['id']})"
 
 
+def _place_label(row: Payload) -> str:
+    return _label({"name": row["restaurant_name"], "id": row["restaurant_id"]})
+
+
+def _line_label(row: Payload) -> str:
+    dish = _label({"name": row["name"], "id": row["dish_id"]})
+    return f"{row['quantity']} x {dish} ₹{_number(row['unit_price'])}"
+
+
+def _brief_favorites(data: Payload) -> str:
+    names = ", ".join(_place_label(row) for row in data["favorites"][:BRIEF_ITEMS])
+    return f"favorite restaurants: {names or 'none'}"
+
+
+def _brief_combos(data: Payload) -> str:
+    combos = "; ".join(
+        f"{_place_label(row)}: {', '.join(_line_label(line) for line in row['items'])}"
+        for row in data["combos"]
+    )
+    return f"combos found: {combos or 'none'}"
+
+
+def _brief_swap(data: Payload) -> str:
+    option = data["alternative"]
+    found = _line_label(option) if option else "none"
+    return f"{data['preference']} swap for {_line_label(data['current'])}: {found}"
+
+
+_BRIEFS: dict[str, Callable[[Payload], str]] = {
+    FAVORITES: _brief_favorites,
+    COMBOS: _brief_combos,
+    SWAP: _brief_swap,
+}
+
+
+def focus_restaurant(payload: Payload) -> str | None:
+    data = payload.get("data") if payload.get("ok") else None
+    if not isinstance(data, dict):
+        return None
+    data = data.get("cart", data)
+    if data.get("restaurant_id") and data.get("restaurant_name"):
+        return _place_label(data)
+    rows = [data["restaurant"]] if "restaurant" in data else data.get("restaurants", [])
+    return _label(rows[0]) if len(rows) == 1 else None
+
+
 def brief(name: str, payload: Payload) -> str | None:
-    if name not in CATALOG_TOOLS or not payload.get("ok"):
+    if not payload.get("ok"):
         return None
     data = payload["data"]
+    if name in _BRIEFS:
+        return _BRIEFS[name](data)
+    if name not in CATALOG_TOOLS:
+        return None
     if name == SEARCH:
         rows, heading = data["restaurants"], "restaurants found"
     else:
