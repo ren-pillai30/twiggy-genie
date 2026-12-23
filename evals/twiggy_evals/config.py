@@ -8,6 +8,7 @@ BACKEND_DIR = REPO_ROOT / "backend"
 RESULTS_JSON = REPO_ROOT / "evals" / "results.json"
 RESULTS_MD = REPO_ROOT / "evals" / "results.md"
 
+RESTAURANT_FILE = "restaurants.json"
 INTENT_FILE_STEMS = ("intents", "eval_intents", "evals")
 INTENT_FILE_SUFFIXES = (".json", ".jsonl", ".csv")
 LIST_SEPARATORS = r"[;,|]"

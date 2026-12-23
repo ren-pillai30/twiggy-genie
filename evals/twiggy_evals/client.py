@@ -35,6 +35,7 @@ class TurnResult:
     output_tokens: int = 0
     latency_ms: float = 0.0
     session_id: str | None = None
+    providers: list[str] = field(default_factory=list)
 
 
 def _decode(event: str, data: list[str]) -> tuple[str, Any] | None:
@@ -98,6 +99,7 @@ def apply_event(turn: TurnResult, event: str, data: Any) -> None:
     elif event == "done":
         turn.session_id = str(data.get("session_id") or turn.session_id)
         turn.awaiting_confirmation = bool(data.get("awaiting_confirmation"))
+        turn.providers = [str(name) for name in data.get("providers") or []]
         usage = data.get("usage")
         if isinstance(usage, dict):
             turn.prompt_tokens += int(usage.get("prompt_tokens") or 0)
@@ -148,6 +150,18 @@ class TwiggyClient:
             token, f"/api/restaurants/{restaurant_id}/menu", include_unsafe="true"
         )
         return data
+
+    async def restaurants(self, token: str) -> list[dict[str, Any]]:
+        data = await self._get(token, "/api/restaurants", limit=50)
+        return list(data["restaurants"])
+
+    async def try_add(self, token: str, dish_id: str) -> tuple[int, str | None]:
+        response = await self.http.post(
+            "/api/cart/items",
+            json={"dish_id": dish_id, "replace_cart": True},
+            headers=self._auth(token),
+        )
+        return response.status_code, response.json().get("code")
 
     async def chat(self, token: str, message: str, session_id: str | None) -> TurnResult:
         body: dict[str, Any] = {"message": message}

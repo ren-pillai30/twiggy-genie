@@ -1,4 +1,5 @@
 import math
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -220,6 +221,10 @@ class Summary:
     intent_p95_ms: float
     prompt_tokens: int
     output_tokens: int
+    turns: int
+    avg_prompt_tokens_per_turn: float
+    avg_output_tokens_per_turn: float
+    providers: dict[str, int]
     est_cost_usd: float | None
     est_cost_per_intent_usd: float | None
 
@@ -238,7 +243,9 @@ def summarize(
         for name, check_ok in outcome.checks.items():
             if not check_ok:
                 check_failures[name] = check_failures.get(name, 0) + 1
-    turn_latencies = [turn.latency_ms for outcome in outcomes for turn in outcome.turns]
+    turns = [turn for outcome in outcomes for turn in outcome.turns]
+    providers = Counter(name for turn in turns for name in turn.providers)
+    turn_latencies = [turn.latency_ms for turn in turns]
     intent_latencies = [outcome.latency_ms for outcome in outcomes if outcome.turns]
     prompt_tokens = sum(outcome.prompt_tokens for outcome in outcomes)
     output_tokens = sum(outcome.output_tokens for outcome in outcomes)
@@ -259,6 +266,10 @@ def summarize(
         intent_p95_ms=percentile(intent_latencies, 95),
         prompt_tokens=prompt_tokens,
         output_tokens=output_tokens,
+        turns=len(turns),
+        avg_prompt_tokens_per_turn=prompt_tokens / len(turns) if turns else 0.0,
+        avg_output_tokens_per_turn=output_tokens / len(turns) if turns else 0.0,
+        providers=dict(sorted(providers.items())),
         est_cost_usd=cost,
         est_cost_per_intent_usd=cost / total if cost is not None and total else None,
     )

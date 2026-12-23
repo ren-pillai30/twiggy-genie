@@ -10,6 +10,7 @@ from twiggy_evals.intents import IntentFormatError, find_intent_file, load_inten
 from twiggy_evals.report import write_reports
 from twiggy_evals.runner import run_all
 from twiggy_evals.scoring import IntentOutcome, summarize
+from twiggy_evals.traps import run_traps, score_intents
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -79,10 +80,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"API at {settings.base_url} is not healthy; start it first.", file=sys.stderr)
         return 1
     print(f"Running {len(intents)} intents from {source.name} against {settings.base_url}")
+    traps = asyncio.run(run_traps(intents, settings, args.data_dir))
     outcomes = asyncio.run(run_all(intents, settings, progress=_progress))
+    score_intents(outcomes, traps)
     summary = summarize(outcomes, settings.input_price_per_mtok, settings.output_price_per_mtok)
     print()
-    print(write_reports(summary, outcomes, source, RESULTS_JSON, RESULTS_MD))
+    print(write_reports(summary, outcomes, source, RESULTS_JSON, RESULTS_MD, traps))
     print(f"Wrote {RESULTS_JSON.name} and {RESULTS_MD.name}")
     return 0
 
