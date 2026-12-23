@@ -8,7 +8,7 @@ from datetime import datetime, time, timedelta
 from decimal import Decimal
 from operator import add
 
-from sqlalchemy import String, cast, delete, func, or_, select, text
+from sqlalchemy import String, cast, delete, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -897,6 +897,14 @@ class CommerceService:
             warning=warning,
         )
 
+    async def _serialize_checkout(self, user_id: uuid.UUID) -> None:
+        await self.session.execute(
+            update(User)
+            .where(User.id == user_id)
+            .values(is_eval=User.is_eval)
+            .execution_options(synchronize_session=False)
+        )
+
     async def _order_by_key(self, user_id: uuid.UUID, key: str) -> Order | None:
         return await self.session.scalar(
             select(Order).where(Order.user_id == user_id, Order.idempotency_key == key)
@@ -914,9 +922,11 @@ class CommerceService:
         delivery_instructions: str | None = None,
     ) -> OrderDetail:
         user = await self._user()
+        user_id = user.id
         now = self._now()
+        await self._serialize_checkout(user_id)
         if idempotency_key:
-            existing = await self._order_by_key(user.id, idempotency_key)
+            existing = await self._order_by_key(user_id, idempotency_key)
             if existing is not None:
                 return await self._replay(existing, request)
 
@@ -964,13 +974,18 @@ class CommerceService:
         confirmation.consumed = True
         confirmation.consumed_at = now
         self.session.add(order)
-        await self.session.execute(delete(CartItem).where(CartItem.user_id == user.id))
         try:
+            cleared = await self.session.scalars(
+                delete(CartItem).where(CartItem.user_id == user_id).returning(CartItem.id)
+            )
+            if len(cleared.all()) != len(rows):
+                await self.session.rollback()
+                raise CartChanged()
             await self.session.commit()
         except IntegrityError as exc:
             await self.session.rollback()
             if idempotency_key:
-                replay = await self._order_by_key(user.id, idempotency_key)
+                replay = await self._order_by_key(user_id, idempotency_key)
                 if replay is not None:
                     return await self._replay(replay, request)
             raise ConfirmationUsed() from exc

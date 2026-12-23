@@ -17,7 +17,16 @@ jobs:
     name: Backend and evals
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     env:
+      TEST_POSTGRES_URL: "postgresql://postgres@localhost:5432/postgres"
       ENVIRONMENT: test
       DATABASE_URL: "sqlite+aiosqlite:///:memory:"
       RATE_LIMIT_ENABLED: "false"
