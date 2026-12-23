@@ -3,9 +3,9 @@ import { useNavigate, useSearchParams } from 'react-router'
 import { ApiError } from '../api/client'
 import { api, type RestaurantQuery } from '../api/endpoints'
 import type { CartView, Diet, RestaurantSummary, UserOut } from '../api/types'
-import { BouncingDotsLoader } from '../components/BouncingDotsLoader'
 import { ComboBuilder } from '../components/ComboBuilder'
 import { RestaurantCard } from '../components/RestaurantCard'
+import { Skeletons } from '../components/Skeletons'
 import { SuggestionBanner } from '../components/SuggestionBanner'
 import { UsualStrip } from '../components/UsualStrip'
 import { ICONS } from '../components/icons'
@@ -259,7 +259,7 @@ export function DiscoverPage({ token, user, onCart }: DiscoverPageProps) {
             </Button>
           </div>
         ) : sorted === null ? (
-          <BouncingDotsLoader className="py-20" />
+          <Skeletons shape="cards" />
         ) : sorted.length === 0 && filters.favorites ? (
           <div className="flex flex-col items-center gap-4 rounded-2xl bg-strip px-6 py-10 text-center">
             <p className="text-[15px] font-medium text-muted">

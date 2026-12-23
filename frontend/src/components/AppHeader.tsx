@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router'
 import type { UserOut } from '../api/types'
+import { useModalFocus } from '../hooks/useModalFocus'
 import { useLanguage } from '../i18n/context'
 import { profileSummary } from '../profile'
 import { CitySwitcher } from './CitySwitcher'
@@ -30,6 +31,24 @@ function tone(isActive: boolean): string {
   return isActive ? 'text-brand' : 'text-ink hover:text-brand'
 }
 
+function NavDrawer({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+  const panel = useRef<HTMLElement>(null)
+  useModalFocus(panel, onClose)
+  return (
+    <div id="nav-drawer" className="absolute inset-x-0 top-full h-[calc(100dvh-var(--header-h))] lg:hidden">
+      <div aria-hidden="true" onClick={onClose} className="animate-fade absolute inset-0 bg-scrim/60" />
+      <nav
+        ref={panel}
+        tabIndex={-1}
+        aria-label="Primary"
+        className="animate-drop relative max-h-full overflow-y-auto rounded-b-2xl border-t border-line bg-canvas p-3 focus:outline-none sm:px-5"
+      >
+        {children}
+      </nav>
+    </div>
+  )
+}
+
 export function AppHeader({ user, cartCount, onLogout }: AppHeaderProps) {
   const { strings } = useLanguage()
   const { key } = useLocation()
@@ -48,19 +67,6 @@ export function AppHeader({ user, cartCount, onLogout }: AppHeaderProps) {
     { to: '/orders', label: strings.orders, icon: ICONS.orders },
     { to: '/profile', label: (!user?.is_eval && user?.name?.trim().split(/\s+/)[0]) || strings.profile, icon: ICONS.user },
   ]
-
-  useEffect(() => {
-    if (!open) {
-      return
-    }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpenAt(null)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open])
 
   return (
     <header className="sticky top-0 z-[45] border-b border-line bg-canvas">
@@ -125,36 +131,30 @@ export function AppHeader({ user, cartCount, onLogout }: AppHeaderProps) {
         </div>
       </div>
       {open && (
-        <div id="nav-drawer" className="absolute inset-x-0 top-full h-[calc(100dvh-var(--header-h))] lg:hidden">
-          <div aria-hidden="true" onClick={close} className="animate-fade absolute inset-0 bg-scrim/60" />
-          <nav
-            aria-label="Primary"
-            className="animate-drop relative max-h-full overflow-y-auto rounded-b-2xl border-t border-line bg-canvas p-3 sm:px-5"
-          >
-            {user && <p className="px-3 pb-2 pt-1 text-xs font-semibold text-muted">{profileSummary(user)}</p>}
-            {items.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.to === '/'}
-                onClick={close}
-                className={({ isActive }) => `${DRAWER_ITEM} ${tone(isActive)}`}
-              >
-                <Icon path={item.icon} />
-                <span className="truncate">{item.label}</span>
-              </NavLink>
-            ))}
-            <div className="flex h-12 items-center gap-3 px-3 text-ink">
-              <Icon path={ICONS.globe} />
-              <LanguageToggle />
-            </div>
-            <ThemeToggle showLabel className={DRAWER_ITEM} />
-            <button type="button" onClick={onLogout} className={`${DRAWER_ITEM} border-t border-line ${tone(false)}`}>
-              <Icon path={ICONS.logout} />
-              {strings.signOut}
-            </button>
-          </nav>
-        </div>
+        <NavDrawer onClose={close}>
+          {user && <p className="px-3 pb-2 pt-1 text-xs font-semibold text-muted">{profileSummary(user)}</p>}
+          {items.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === '/'}
+              onClick={close}
+              className={({ isActive }) => `${DRAWER_ITEM} ${tone(isActive)}`}
+            >
+              <Icon path={item.icon} />
+              <span className="truncate">{item.label}</span>
+            </NavLink>
+          ))}
+          <div className="flex h-12 items-center gap-3 px-3 text-ink">
+            <Icon path={ICONS.globe} />
+            <LanguageToggle />
+          </div>
+          <ThemeToggle showLabel className={DRAWER_ITEM} />
+          <button type="button" onClick={onLogout} className={`${DRAWER_ITEM} border-t border-line ${tone(false)}`}>
+            <Icon path={ICONS.logout} />
+            {strings.signOut}
+          </button>
+        </NavDrawer>
       )}
     </header>
   )

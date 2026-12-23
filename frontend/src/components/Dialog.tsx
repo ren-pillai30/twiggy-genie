@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useModalFocus } from '../hooks/useModalFocus'
 import { useLanguage } from '../i18n/context'
 import { ICONS } from './icons'
 import { Icon } from './ui'
@@ -15,47 +16,7 @@ export function Dialog({ title, children, onClose, actions }: DialogProps) {
   const { strings } = useLanguage()
   const titleId = useId()
   const panel = useRef<HTMLDivElement>(null)
-  const close = useRef(onClose)
-
-  useEffect(() => {
-    close.current = onClose
-  }, [onClose])
-
-  useEffect(() => {
-    const opener = document.activeElement
-    const { overflow } = document.body.style
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        close.current()
-        return
-      }
-      if (event.key !== 'Tab' || !panel.current) {
-        return
-      }
-      const focusable = [
-        ...panel.current.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), input:not(:disabled)'),
-      ]
-      const edge = event.shiftKey ? focusable[0] : focusable.at(-1)
-      const inside = panel.current.contains(document.activeElement)
-      if (!inside || document.activeElement === edge || document.activeElement === panel.current) {
-        event.preventDefault()
-        const target = event.shiftKey ? focusable.at(-1) : focusable[0]
-        target?.focus()
-      }
-    }
-    document.body.style.overflow = 'hidden'
-    if (!panel.current?.contains(document.activeElement)) {
-      panel.current?.focus()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => {
-      document.body.style.overflow = overflow
-      window.removeEventListener('keydown', onKey)
-      if (opener instanceof HTMLElement) {
-        opener.focus({ preventScroll: true })
-      }
-    }
-  }, [])
+  useModalFocus(panel, onClose)
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">

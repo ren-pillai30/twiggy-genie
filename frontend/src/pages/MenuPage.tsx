@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import type { CartView, MenuDish, MenuResponse, UserOut } from '../api/types'
-import { BouncingDotsLoader } from '../components/BouncingDotsLoader'
 import { CategoryIndex, CategoryStrip } from '../components/CategoryNav'
 import { Dialog } from '../components/Dialog'
 import { DishRow } from '../components/DishRow'
@@ -13,6 +12,7 @@ import { MenuFilterChips, MenuSearch } from '../components/MenuToolbar'
 import { QuantityStepper } from '../components/QuantityStepper'
 import { RestaurantHeader } from '../components/RestaurantHeader'
 import { SafetyCard } from '../components/SafetyCard'
+import { Skeletons } from '../components/Skeletons'
 import { Button, Notice } from '../components/ui'
 import { closedLabel } from '../format'
 import { useScrollSpy } from '../hooks/useScrollSpy'
@@ -166,7 +166,7 @@ export function MenuPage({ token, user, cart, cartLoading, genieBusy, onCart, on
   }
 
   if (!menu) {
-    return <BouncingDotsLoader className="px-4 py-24" />
+    return <Skeletons shape="rows" className="mx-auto max-w-[800px] px-4 py-6 sm:px-6" />
   }
 
   const { restaurant } = menu

@@ -176,3 +176,30 @@ it.each([null, {}, { from: 'https://evil.example' }, { from: '//evil.example' },
     expect(returnPathFrom(state)).toBe('/')
   },
 )
+
+it('keeps the Ask Genie name in Hinglish and offers starters that work on the first message', async () => {
+  window.sessionStorage.setItem('twiggy.token', 'saved')
+  window.localStorage.setItem('twiggy.language', 'hinglish')
+  open('/genie')
+  expect(await screen.findByRole('link', { name: 'Ask Genie' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Ask Genie' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '₹400 ke andar combo banao' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Do kar do' })).toBeNull()
+})
+
+it('traps focus in the mobile menu and returns it on Escape', async () => {
+  window.sessionStorage.setItem('twiggy.token', 'saved')
+  open('/orders')
+  const user = userEvent.setup()
+  const toggle = await screen.findByRole('button', { name: 'Open navigation' })
+  await user.click(toggle)
+  const drawer = document.getElementById('nav-drawer')!
+  expect(drawer.contains(document.activeElement)).toBe(true)
+  await user.tab({ shift: true })
+  expect(document.activeElement?.textContent).toBe('Sign out')
+  await user.tab()
+  expect(document.activeElement?.textContent).toBe('Explore')
+  await user.keyboard('{Escape}')
+  expect(document.getElementById('nav-drawer')).toBeNull()
+  expect(document.activeElement).toBe(toggle)
+})

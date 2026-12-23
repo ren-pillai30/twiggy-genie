@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import type { CartView, OrderOut, OrderStatus } from '../api/types'
-import { BouncingDotsLoader } from '../components/BouncingDotsLoader'
+import { Skeletons } from '../components/Skeletons'
 import { ICONS } from '../components/icons'
 import { OrderBill } from '../components/OrderBill'
 import { ReorderConflict, ReorderNotice } from '../components/Reorder'
@@ -134,7 +134,7 @@ export function OrdersPage({ token, onCart }: { token: string; onCart: (cart: Ca
             </Button>
           </div>
         ) : orders === null ? (
-          <BouncingDotsLoader className="px-6 py-16" />
+          <Skeletons shape="rows" />
         ) : orders.length === 0 ? (
           <EmptyOrders />
         ) : (

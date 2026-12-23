@@ -2,11 +2,9 @@
   From Uiverse.io by mobinkakei - https://uiverse.io/mobinkakei/grumpy-turtle-41
   MIT License, Copyright (c) mobinkakei (Mobeen)
 */
-import { useEffect, useState } from 'react'
+import { useSlowWait } from '../hooks/useSlowWait'
 import { useLanguage } from '../i18n/context'
 import './BouncingDotsLoader.css'
-
-const SLOW_AFTER_MS = 4500
 
 interface BouncingDotsLoaderProps {
   label?: string
@@ -22,13 +20,8 @@ export function BouncingDotsLoader({
   className = '',
 }: BouncingDotsLoaderProps) {
   const { strings } = useLanguage()
-  const [slow, setSlow] = useState(false)
+  const slow = useSlowWait()
   const message = slow ? strings.wakingServer : label
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSlow(true), SLOW_AFTER_MS)
-    return () => window.clearTimeout(timer)
-  }, [])
 
   return (
     <div

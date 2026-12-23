@@ -3,8 +3,8 @@ import { useParams } from 'react-router'
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import type { PublicGroupMenu, PublicGroupOrder } from '../api/types'
-import { BouncingDotsLoader } from '../components/BouncingDotsLoader'
 import { DishRow } from '../components/DishRow'
+import { Skeletons } from '../components/Skeletons'
 import { SplitBill } from '../components/SplitBill'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { Button, Field, Label, Notice, inputClass } from '../components/ui'
@@ -79,7 +79,7 @@ export function GroupPage() {
             <Notice tone="error">{error}</Notice>
           </div>
         )}
-        {valid && !error && !(menu && group) && <BouncingDotsLoader className="py-20" />}
+        {valid && !error && !(menu && group) && <Skeletons shape="rows" className="max-w-[800px] py-6" />}
         {valid && menu && group && (
           <div className="mt-6 grid items-start gap-8 lg:grid-cols-[minmax(0,800px)_1fr]">
             <section>
