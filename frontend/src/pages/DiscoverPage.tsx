@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router'
 import { ApiError } from '../api/client'
 import { api, type RestaurantQuery } from '../api/endpoints'
 import type { Diet, RestaurantSummary, UserOut } from '../api/types'
@@ -17,6 +18,7 @@ const TOP_RATED = 4
 const BUDGET_CAP = 300
 const SEARCH_DEBOUNCE_MS = 300
 const RESULT_LIMIT = 50
+const SEARCH_MAX_CHARS = 100
 const FAST_ETA = 60
 const STAGGER_MS = 20
 const STAGGER_STEPS = 5
@@ -73,7 +75,9 @@ function toQuery(query: string, filters: Filters): RestaurantQuery {
 
 export function DiscoverPage({ token, user }: { token: string; user: UserOut | null }) {
   const { strings } = useLanguage()
-  const [search, setSearch] = useState('')
+  const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const [search, setSearch] = useState(() => (params.get('q') ?? '').slice(0, SEARCH_MAX_CHARS))
   const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS)
   const [sort, setSort] = useState<Sort>('relevance')
   const [result, setResult] = useState<SearchResult | null>(null)
@@ -87,8 +91,14 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
   const city = current?.city ?? user?.city ?? null
   const hours = (current?.openingTimes ?? []).map(twelveHour)
   const narrowed = search.trim() !== '' || JSON.stringify(filters) !== JSON.stringify(INITIAL_FILTERS)
+  const changeSearch = (value: string) => {
+    setSearch(value)
+    if (params.has('q')) {
+      setParams({}, { replace: true })
+    }
+  }
   const resetFilters = () => {
-    setSearch('')
+    changeSearch('')
     setFilters(INITIAL_FILTERS)
   }
 
@@ -150,8 +160,8 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
         <input
           type="search"
           value={search}
-          maxLength={100}
-          onChange={(event) => setSearch(event.target.value)}
+          maxLength={SEARCH_MAX_CHARS}
+          onChange={(event) => changeSearch(event.target.value)}
           placeholder={strings.searchPlaceholder}
           className="h-11 w-full rounded-xl border border-edge bg-canvas pl-4 pr-12 text-base font-medium text-ink placeholder:text-faint focus:border-brand focus:outline-none sm:text-[15px]"
         />
@@ -243,6 +253,12 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
             {narrowed && (
               <Button variant="outline" onClick={resetFilters}>
                 {strings.clearFilters}
+              </Button>
+            )}
+            {search.trim() && (
+              <Button onClick={() => void navigate('/genie', { state: { draft: search.trim() } })}>
+                <Icon path={ICONS.genie} />
+                {strings.askGenie}
               </Button>
             )}
           </div>

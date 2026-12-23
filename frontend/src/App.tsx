@@ -1,9 +1,10 @@
+import { useState } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
 import { useAuth } from './auth/context'
 import { LOGIN_PATH, returnPathFrom, returnStateFor } from './auth/returnPath'
 import { BouncingDotsLoader } from './components/BouncingDotsLoader'
-import { AuthPage } from './pages/AuthPage'
 import { GroupPage } from './pages/GroupPage'
+import { LandingPage, type Destination } from './pages/LandingPage'
 import { TestPaymentPage } from './pages/TestPaymentPage'
 import { Workspace } from './pages/Workspace'
 
@@ -27,10 +28,15 @@ function ProtectedApp() {
 function Login() {
   const { token, loading } = useAuth()
   const { state } = useLocation()
+  const [destination, setDestination] = useState<Destination | null>(null)
   if (loading) {
     return <SessionLoader />
   }
-  return token ? <Navigate to={returnPathFrom(state)} replace /> : <AuthPage />
+  return token ? (
+    <Navigate to={destination?.path ?? returnPathFrom(state)} replace state={destination?.state} />
+  ) : (
+    <LandingPage onDestination={setDestination} />
+  )
 }
 
 export default function App() {

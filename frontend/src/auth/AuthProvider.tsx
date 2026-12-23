@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { ApiError, setUnauthorizedHandler } from '../api/client'
 import { api } from '../api/endpoints'
 import type { UserOut } from '../api/types'
-import { AuthContext, type AuthValue } from './context'
+import { AuthContext, profileInput, type AuthValue } from './context'
 
 const STORAGE_KEY = 'twiggy.token'
 
@@ -23,8 +23,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setUnauthorizedHandler(null)
   }, [logout])
 
-  const adopt = useCallback(async (next: string) => {
-    const profile = await api.me(next)
+  const adopt = useCallback(async (next: string, city: string | null = null) => {
+    const saved = await api.me(next)
+    const profile =
+      city && city !== saved.city
+        ? await api.updateProfile(next, { ...profileInput(saved), city }).catch(() => saved)
+        : saved
     window.sessionStorage.setItem(STORAGE_KEY, next)
     setUser(profile)
     setToken(next)
@@ -63,7 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       loading,
       logout,
-      login: async (email, password) => adopt((await api.login(email, password)).token),
+      login: async (email, password, city) => adopt((await api.login(email, password)).token, city),
       signup: async (input) => adopt((await api.signup(input)).token),
       continueAsGuest: async (preferences) => adopt((await api.guestToken(preferences)).token),
       updateProfile: async (input) => {

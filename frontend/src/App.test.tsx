@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { BrowserRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -50,6 +50,7 @@ const url = () => window.location.pathname + window.location.search
 beforeEach(() => {
   window.sessionStorage.clear()
   window.localStorage.clear()
+  Element.prototype.scrollTo = () => undefined
   vi.stubGlobal('fetch', (input: string) => Promise.resolve(respond(String(input))))
 })
 
@@ -72,7 +73,7 @@ it.each(['/', '/profile', '/cart', '/orders?x=1', '/genie', '/restaurants/r1'])(
       </ThemeProvider>
     </BrowserRouter>,
   )
-  await screen.findByText('Continue as guest')
+  await userEvent.click(await screen.findByRole('button', { name: 'Guest' }))
   expect(url()).toBe('/login')
   expect(window.history.length).toBe(before)
   await userEvent.click(screen.getByText('Continue as guest'))
@@ -83,12 +84,72 @@ it.each(['/', '/profile', '/cart', '/orders?x=1', '/genie', '/restaurants/r1'])(
 it.each(['Sign in', 'Sign up'])('returns to the requested page after %s', async (tab) => {
   open('/orders')
   const user = userEvent.setup()
-  await user.click(await screen.findByRole('tab', { name: tab }))
+  await user.click(await screen.findByRole('button', { name: 'Sign in' }))
+  const dialog = within(screen.getByRole('dialog'))
+  await user.click(dialog.getByRole('tab', { name: tab }))
   await user.type(screen.getByLabelText('Email'), 'a@example.com')
   await user.type(screen.getByLabelText('Password'), 'password-123')
-  await user.click(screen.getByRole('button', { name: tab === 'Sign in' ? 'Sign in' : 'Create account' }))
+  await user.click(dialog.getByRole('button', { name: tab === 'Sign in' ? 'Sign in' : 'Create account' }))
   expect(await screen.findByText('No orders yet')).toBeTruthy()
   expect(url()).toBe('/orders')
+})
+
+function recordRequests() {
+  const calls: { url: string; method: string; body: unknown }[] = []
+  vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+    const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : null
+    calls.push({ url: String(input), method: init?.method ?? 'GET', body })
+    return Promise.resolve(respond(String(input)))
+  })
+  return calls
+}
+
+it('keeps the landing city and search through the guest flow', async () => {
+  const calls = recordRequests()
+  open('/')
+  const user = userEvent.setup()
+  await user.type(await screen.findByLabelText('City'), 'Pune')
+  await user.type(screen.getByRole('searchbox'), 'dal & rice{Enter}')
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Continue as guest' }))
+  await waitFor(() => expect(url()).toBe('/?q=dal+%26+rice'))
+  expect(await screen.findByDisplayValue('dal & rice')).toBeTruthy()
+  expect(calls.find((call) => call.url.endsWith('/api/eval/token'))?.body).toMatchObject({ city: 'Pune' })
+  await waitFor(() => expect(calls.some((call) => call.url.includes('query=dal+%26+rice'))).toBe(true))
+})
+
+it('applies the landing city when signing in to an existing account', async () => {
+  const calls = recordRequests()
+  open('/')
+  const user = userEvent.setup()
+  await user.type(await screen.findByLabelText('City'), 'Pune')
+  await user.click(screen.getByRole('button', { name: 'Sign in' }))
+  const dialog = within(screen.getByRole('dialog'))
+  await user.type(dialog.getByLabelText('Email'), 'a@example.com')
+  await user.type(dialog.getByLabelText('Password'), 'password-123')
+  await user.click(dialog.getByRole('button', { name: 'Sign in' }))
+  await waitFor(() => expect(url()).toBe('/'))
+  expect(calls.find((call) => call.method === 'PATCH')?.body).toMatchObject({ city: 'Pune', name: 'Asha', diet: 'veg' })
+})
+
+it('opens Genie with the typed request from its landing card', async () => {
+  open('/')
+  const user = userEvent.setup()
+  await user.type(await screen.findByRole('searchbox'), 'kuch spicy')
+  await user.click(screen.getByRole('button', { name: 'Ask Genie' }))
+  await user.click(screen.getByRole('button', { name: 'Continue as guest' }))
+  await waitFor(() => expect(url()).toBe('/genie'))
+  expect(await screen.findByDisplayValue('kuch spicy')).toBeTruthy()
+})
+
+it('forgets a dismissed card target and returns to the requested page', async () => {
+  open('/orders')
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Group order' }))
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Guest' }))
+  await user.click(screen.getByRole('button', { name: 'Continue as guest' }))
+  await waitFor(() => expect(url()).toBe('/orders'))
 })
 
 it('follows browser back and forward while signed in', async () => {

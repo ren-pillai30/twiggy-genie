@@ -14,6 +14,8 @@
   --color-brand: #fc8019;
   --color-brand-deep: #e46d07;
   --color-brand-soft: #fff3e9;
+  --color-hero: #ff5200;
+  --color-badge: #b23800;
   --color-veg: #1ba672;
   --color-fresh: #48c479;
   --color-veg-soft: #e9f7f1;
@@ -56,6 +58,7 @@
     --color-faint: #858a99;
     --color-brand-deep: #f0790f;
     --color-brand-soft: #38230f;
+    --color-badge: #ffab70;
     --color-veg-soft: #12302a;
     --color-alert: #f25567;
     --color-alert-soft: #3a1b21;

@@ -6,7 +6,7 @@ export interface AuthValue {
   token: string | null
   user: UserOut | null
   loading: boolean
-  login: (email: string, password: string) => Promise<void>
+  login: (email: string, password: string, city?: string | null) => Promise<void>
   signup: (input: SignupInput) => Promise<void>
   continueAsGuest: (preferences: Preferences) => Promise<void>
   updateProfile: (input: ProfileInput) => Promise<void>
