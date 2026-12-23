@@ -26,6 +26,7 @@ from app.errors import (
     ConfirmationUsed,
     DietViolation,
     DishUnavailable,
+    DomainError,
     EmailTaken,
     GroupOrderClosed,
     GroupOrderFull,
@@ -90,12 +91,17 @@ from app.schemas import (
     PublicGroupDish,
     PublicGroupMenu,
     PublicGroupOrderOut,
+    ReorderResponse,
     RestaurantSummary,
     SearchRestaurantsRequest,
     SearchRestaurantsResponse,
     SignupRequest,
+    SkippedItem,
     TokenResponse,
     UserOut,
+    UsualItem,
+    UsualOrder,
+    UsualOrderList,
 )
 
 Clock = Callable[[], datetime]
@@ -534,6 +540,15 @@ class CommerceService:
             name=dish.name,
         )
 
+    @staticmethod
+    def _conflict(current: Restaurant) -> RestaurantConflict:
+        return RestaurantConflict(
+            details={
+                "current_restaurant_id": current.external_id,
+                "current_restaurant_name": sanitize_vendor_label(current.name),
+            }
+        )
+
     async def view_cart(self) -> CartView:
         user = await self._user()
         return self._cart_view(await self._cart_rows(user.id))
@@ -550,12 +565,7 @@ class CommerceService:
         if foreign:
             if not request.replace_cart:
                 current = rows[0][2]
-                raise RestaurantConflict(
-                    details={
-                        "current_restaurant_id": current.external_id,
-                        "current_restaurant_name": sanitize_vendor_label(current.name),
-                    }
-                )
+                raise self._conflict(current)
             await self.session.execute(
                 delete(CartItem).where(
                     CartItem.user_id == user.id, CartItem.restaurant_id != dish.restaurant_id
@@ -777,6 +787,107 @@ class CommerceService:
             ]
         )
 
+    async def _past_orders(self, user: User) -> Sequence[Order]:
+        return (
+            await self.session.scalars(
+                select(Order)
+                .where(Order.user_id == user.id, Order.status != OrderStatus.CANCELLED.value)
+                .order_by(Order.created_at.desc(), Order.id)
+                .limit(self.settings.past_orders_window)
+            )
+        ).all()
+
+    async def usual_orders(self, limit: int = 3) -> UsualOrderList:
+        user = await self._user()
+        orders = await self._past_orders(user)
+        if not orders:
+            return UsualOrderList(usuals=[])
+        nearby = select(Restaurant).where(Restaurant.id.in_({o.restaurant_id for o in orders}))
+        city = self._canonical_city(user.city)
+        if city:
+            nearby = nearby.where(Restaurant.city == city)
+        restaurants = {row.id: row for row in await self.session.scalars(nearby)}
+        latest: dict[uuid.UUID, Order] = {}
+        counts: Counter[uuid.UUID] = Counter()
+        for order in orders:
+            if order.restaurant_id in restaurants:
+                latest.setdefault(order.restaurant_id, order)
+                counts[order.restaurant_id] += 1
+        return UsualOrderList(
+            usuals=[
+                UsualOrder(
+                    order_id=latest[restaurant_id].id,
+                    restaurant_id=restaurants[restaurant_id].external_id,
+                    restaurant_name=sanitize_vendor_label(restaurants[restaurant_id].name),
+                    order_count=count,
+                    items=[UsualItem.model_validate(item) for item in latest[restaurant_id].items],
+                )
+                for restaurant_id, count in counts.most_common(limit)
+            ]
+        )
+
+    async def reorder(self, order_id: uuid.UUID, replace_cart: bool) -> ReorderResponse:
+        user = await self._user()
+        order = await self._owned_order(order_id)
+        restaurant = await self._restaurant(order.restaurant_id)
+        self._ensure_open(restaurant, self._now())
+        lines = [UsualItem.model_validate(item) for item in order.items]
+        found = await self.session.scalars(
+            select(Dish).where(
+                Dish.restaurant_id == restaurant.id,
+                Dish.external_id.in_({line.dish_id for line in lines}),
+            )
+        )
+        dishes = {dish.external_id: dish for dish in found}
+        allowed: list[tuple[Dish, int]] = []
+        skipped: list[SkippedItem] = []
+        for line in lines:
+            try:
+                dish = dishes.get(line.dish_id)
+                if dish is None:
+                    raise DishUnavailable()
+                self._check_dish(user, dish)
+                allowed.append((dish, line.quantity))
+            except DomainError as exc:
+                skipped.append(
+                    SkippedItem(
+                        dish_id=line.dish_id,
+                        name=sanitize_vendor_label(line.name),
+                        code=exc.code,
+                        message=exc.message,
+                    )
+                )
+        rows = await self._cart_rows(user.id)
+        if allowed:
+            foreign = next((row[2] for row in rows if row[2].id != restaurant.id), None)
+            if foreign is not None:
+                if not replace_cart:
+                    raise self._conflict(foreign)
+                await self.session.execute(
+                    delete(CartItem).where(
+                        CartItem.user_id == user.id, CartItem.restaurant_id != restaurant.id
+                    )
+                )
+            existing = {item.dish_id: item for item, _, _ in rows}
+            for dish, quantity in allowed:
+                item = existing.get(dish.id)
+                if item is None:
+                    self.session.add(
+                        CartItem(
+                            user_id=user.id,
+                            dish_id=dish.id,
+                            restaurant_id=restaurant.id,
+                            quantity=quantity,
+                        )
+                    )
+                else:
+                    item.quantity = max(item.quantity, quantity)
+            await self.session.commit()
+            rows = await self._cart_rows(user.id)
+        return ReorderResponse(
+            cart=self._cart_view(rows), added_count=len(allowed), skipped=skipped
+        )
+
     async def cancel_order(self, order_id: uuid.UUID) -> OrderOut:
         await self._user()
         now = self._now()
@@ -972,15 +1083,9 @@ class CommerceService:
 
     async def top_past_dishes(self, limit: int = 3) -> list[str]:
         user = await self._user()
-        rows = await self.session.scalars(
-            select(Order.items)
-            .where(Order.user_id == user.id, Order.status != OrderStatus.CANCELLED.value)
-            .order_by(Order.created_at.desc())
-            .limit(self.settings.past_orders_window)
-        )
         counts: Counter[str] = Counter()
-        for items in rows:
-            for item in items:
+        for order in await self._past_orders(user):
+            for item in order.items:
                 counts[str(item["name"])] += int(item["quantity"])
         return [name for name, _ in counts.most_common(limit)]
 

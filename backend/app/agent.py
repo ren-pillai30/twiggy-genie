@@ -96,6 +96,7 @@ class GenieAgent:
         async with self.factory() as service:
             profile = await service.agent_profile()
             past = await service.top_past_dishes(3)
+            usual = await service.usual_orders(2)
             cart = await service.view_cart()
         try:
             weather = await self.weather.current(profile.lat, profile.lng)
@@ -106,6 +107,7 @@ class GenieAgent:
             profile=profile,
             weather=weather,
             past_dishes=past,
+            usual_orders=usual.usuals,
             cart=cart,
             pending_confirmation_id=pending,
             high_value_threshold=self.settings.high_value_threshold,

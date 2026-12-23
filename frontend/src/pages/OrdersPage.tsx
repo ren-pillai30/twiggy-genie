@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import type { OrderOut, OrderStatus } from '../api/types'
+import type { CartView, OrderOut, OrderStatus } from '../api/types'
 import { BouncingDotsLoader } from '../components/BouncingDotsLoader'
 import { ICONS } from '../components/icons'
 import { OrderBill } from '../components/OrderBill'
+import { ReorderConflict, ReorderNotice } from '../components/Reorder'
 import { OrderTracker, type StatusListener } from '../components/TracePane'
 import { Button, Icon, Notice } from '../components/ui'
 import { dateTime, isInProgress, rupees, statusLabel } from '../format'
 import { useOrders } from '../hooks/useOrders'
+import { useReorder, type ReorderControls } from '../hooks/useReorder'
 import { useLanguage } from '../i18n/context'
 import { orderReference } from '../payment'
 
@@ -28,10 +30,12 @@ interface OrderRowProps {
   panel: Panel | null
   onPanel: (panel: Panel | null) => void
   onStatus: StatusListener
+  reordering: ReorderControls
 }
 
-function OrderRow({ token, order, panel, onPanel, onStatus }: OrderRowProps) {
+function OrderRow({ token, order, panel, onPanel, onStatus, reordering }: OrderRowProps) {
   const { strings } = useLanguage()
+  const { pendingId, outcome, reorder } = reordering
   const toggle = (next: Panel) => onPanel(panel === next ? null : next)
   return (
     <li className="overflow-hidden rounded-2xl border border-line bg-canvas shadow-[var(--shadow-card)]">
@@ -61,6 +65,9 @@ function OrderRow({ token, order, panel, onPanel, onStatus }: OrderRowProps) {
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 pb-4 pt-3 sm:px-5">
         <span className="text-base font-extrabold text-ink-strong tabular-nums">{rupees(order.total_amount)}</span>
         <span className="flex flex-wrap gap-2">
+          <Button variant="outline" disabled={pendingId !== null} onClick={() => void reorder(order)}>
+            {pendingId === order.order_id ? strings.reordering : strings.reorder}
+          </Button>
           <Button variant="outline" onClick={() => toggle('bill')}>
             {panel === 'bill' ? strings.hideBill : strings.viewBill}
           </Button>
@@ -69,6 +76,11 @@ function OrderRow({ token, order, panel, onPanel, onStatus }: OrderRowProps) {
           )}
         </span>
       </div>
+      {outcome?.target.order_id === order.order_id && (
+        <div className="px-4 pb-4 sm:px-5">
+          <ReorderNotice outcome={outcome} />
+        </div>
+      )}
       {panel && (
         <div className="border-t border-line bg-strip p-3 sm:p-5">
           {panel === 'bill' ? (
@@ -105,9 +117,10 @@ function EmptyOrders() {
   )
 }
 
-export function OrdersPage({ token }: { token: string }) {
+export function OrdersPage({ token, onCart }: { token: string; onCart: (cart: CartView) => void }) {
   const { strings } = useLanguage()
   const { orders, failed, retry, update } = useOrders(token)
+  const reordering = useReorder(token, onCart)
   const [open, setOpen] = useState<{ id: string; panel: Panel } | null>(null)
   return (
     <div className="mx-auto max-w-[800px] px-4 py-4 sm:px-6 sm:py-5">
@@ -134,11 +147,13 @@ export function OrdersPage({ token }: { token: string }) {
                 panel={open?.id === order.order_id ? open.panel : null}
                 onPanel={(panel) => setOpen(panel && { id: order.order_id, panel })}
                 onStatus={update}
+                reordering={reordering}
               />
             ))}
           </ul>
         )}
       </div>
+      <ReorderConflict controls={reordering} />
     </div>
   )
 }

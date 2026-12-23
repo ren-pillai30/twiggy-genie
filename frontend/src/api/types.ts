@@ -89,6 +89,50 @@ export interface OrderList {
   orders: OrderOut[]
 }
 
+export interface UsualItem {
+  dish_id: string
+  name: string
+  quantity: number
+}
+
+export interface UsualOrder {
+  order_id: string
+  restaurant_id: string
+  restaurant_name: string
+  order_count: number
+  items: UsualItem[]
+}
+
+export interface UsualOrderList {
+  usuals: UsualOrder[]
+}
+
+export interface SkippedItem {
+  dish_id: string
+  name: string
+  code: string
+  message: string
+}
+
+export interface ReorderResponse {
+  cart: CartView
+  added_count: number
+  skipped: SkippedItem[]
+}
+
+export type WeatherMood = 'rainy' | 'hot' | 'cold' | 'pleasant'
+
+export interface CurrentWeather {
+  temperature_c: number
+  condition: string
+  mood: WeatherMood
+}
+
+export interface WeatherResponse {
+  city: string | null
+  weather: CurrentWeather | null
+}
+
 export interface GroupLine {
   participant_name: string
   dish_id: string

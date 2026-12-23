@@ -28,6 +28,7 @@ from app.routers import (
     health,
     orders,
     restaurants,
+    weather,
 )
 from app.tools import service_factory
 from app.weather import WeatherClient
@@ -107,6 +108,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
         orders.router,
         group_orders.router,
         group_orders.public_router,
+        weather.router,
     ):
         app.include_router(router)
     app.router.routes.append(Route("/mcp", endpoint=app.state.mcp, methods=MCP_METHODS))

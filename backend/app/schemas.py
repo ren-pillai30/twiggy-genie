@@ -14,7 +14,14 @@ from pydantic import (
     model_validator,
 )
 
-from app.enums import ChatRole, Diet, GroupOrderStatus, OrderStatus, ReplyLanguage
+from app.enums import (
+    ChatRole,
+    Diet,
+    GroupOrderStatus,
+    OrderStatus,
+    ReplyLanguage,
+    WeatherMood,
+)
 
 MAX_QUANTITY = 20
 MAX_MONEY = 1_000_000
@@ -278,6 +285,52 @@ class OrderOut(BaseModel):
 
 class OrderList(BaseModel):
     orders: list[OrderOut]
+
+
+class UsualItem(BaseModel):
+    dish_id: str
+    name: str
+    quantity: int
+
+
+class UsualOrder(BaseModel):
+    order_id: uuid.UUID
+    restaurant_id: str
+    restaurant_name: str
+    order_count: int
+    items: list[UsualItem]
+
+
+class UsualOrderList(BaseModel):
+    usuals: list[UsualOrder]
+
+
+class ReorderRequest(StrictModel):
+    replace_cart: bool = False
+
+
+class SkippedItem(BaseModel):
+    dish_id: str
+    name: str
+    code: str
+    message: str
+
+
+class ReorderResponse(BaseModel):
+    cart: CartView
+    added_count: int
+    skipped: list[SkippedItem]
+
+
+class CurrentWeather(BaseModel):
+    temperature_c: float
+    condition: str
+    mood: WeatherMood
+
+
+class WeatherResponse(BaseModel):
+    city: str | None
+    weather: CurrentWeather | None
 
 
 class CreateGroupOrderRequest(StrictModel):

@@ -15,9 +15,12 @@ import type {
   PreviewOrderResponse,
   PublicGroupMenu,
   PublicGroupOrder,
+  ReorderResponse,
   SearchRestaurantsResponse,
   TokenResponse,
   UserOut,
+  UsualOrderList,
+  WeatherResponse,
 } from './types'
 
 const CHAT_EVENTS = new Set<ChatEvent['type']>([
@@ -183,6 +186,15 @@ export const api = {
       headers: { 'Idempotency-Key': idempotencyKey },
     }),
   orders: (token: string, signal: AbortSignal) => request<OrderList>('/api/orders?limit=50', { token, signal }),
+  usualOrders: (token: string, signal: AbortSignal) =>
+    request<UsualOrderList>('/api/orders/usual', { token, signal }).then((payload) => expectList(payload, 'usuals')),
+  reorder: (token: string, orderId: string, replaceCart: boolean) =>
+    request<ReorderResponse>(`/api/orders/${encodeURIComponent(orderId)}/reorder`, {
+      method: 'POST',
+      token,
+      body: { replace_cart: replaceCart },
+    }),
+  weather: (token: string, signal: AbortSignal) => request<WeatherResponse>('/api/weather', { token, signal }),
   cancelOrder: (token: string, orderId: string) =>
     request<OrderOut>(`/api/orders/${encodeURIComponent(orderId)}/cancel`, {
       method: 'POST',

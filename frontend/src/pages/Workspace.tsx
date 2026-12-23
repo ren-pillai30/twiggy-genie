@@ -98,7 +98,7 @@ export function Workspace({ token }: { token: string }) {
       <AppHeader user={user} cartCount={cartCount} onLogout={logout} />
       <main>
         <Routes>
-          <Route index element={<DiscoverPage token={token} user={user} />} />
+          <Route index element={<DiscoverPage token={token} user={user} onCart={updateCart} />} />
           <Route
             path="restaurants/:restaurantId"
             element={
@@ -168,7 +168,7 @@ export function Workspace({ token }: { token: string }) {
               </div>
             }
           />
-          <Route path="orders" element={<OrdersPage token={token} />} />
+          <Route path="orders" element={<OrdersPage token={token} onCart={updateCart} />} />
           {user && <Route path="profile" element={<ProfilePage key={user.id} user={user} />} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

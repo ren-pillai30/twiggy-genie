@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { ApiError } from '../api/client'
 import { api, type RestaurantQuery } from '../api/endpoints'
-import type { Diet, RestaurantSummary, UserOut } from '../api/types'
+import type { CartView, Diet, RestaurantSummary, UserOut } from '../api/types'
 import { BouncingDotsLoader } from '../components/BouncingDotsLoader'
 import { RestaurantCard } from '../components/RestaurantCard'
+import { SuggestionBanner } from '../components/SuggestionBanner'
+import { UsualStrip } from '../components/UsualStrip'
 import { ICONS } from '../components/icons'
 import { Button, Chip, Icon, Notice } from '../components/ui'
 import { twelveHour } from '../format'
@@ -73,7 +75,13 @@ function toQuery(query: string, filters: Filters): RestaurantQuery {
   }
 }
 
-export function DiscoverPage({ token, user }: { token: string; user: UserOut | null }) {
+interface DiscoverPageProps {
+  token: string
+  user: UserOut | null
+  onCart: (cart: CartView) => void
+}
+
+export function DiscoverPage({ token, user, onCart }: DiscoverPageProps) {
   const { strings } = useLanguage()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
@@ -169,6 +177,13 @@ export function DiscoverPage({ token, user }: { token: string; user: UserOut | n
           <Icon path={ICONS.search} />
         </span>
       </label>
+
+      {!search.trim() && (
+        <>
+          <SuggestionBanner token={token} city={user?.city ?? null} onPick={changeSearch} />
+          <UsualStrip token={token} city={user?.city ?? null} onCart={onCart} />
+        </>
+      )}
 
       <h1 className="mt-5 text-xl font-extrabold tracking-tight text-ink-strong sm:text-2xl">
         {strings.restaurantsHeading}

@@ -6,6 +6,7 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from app.config import Settings
+from app.enums import WeatherMood
 
 OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 CURRENT_FIELDS = "temperature_2m,weather_code,is_day"
@@ -20,6 +21,10 @@ WEATHER_CODES: tuple[tuple[range, str], ...] = (
     (range(80, 83), "rain showers"),
     (range(95, 100), "thunderstorm"),
 )
+
+WET_CONDITIONS = frozenset({"drizzle", "rainy", "rain showers", "thunderstorm"})
+HOT_FROM_C = 32.0
+COLD_UP_TO_C = 18.0
 
 
 class _Current(BaseModel):
@@ -40,6 +45,16 @@ class Weather:
 
     def describe(self) -> str:
         return f"{self.condition}, {self.temperature_c:.0f}°C"
+
+    @property
+    def mood(self) -> WeatherMood:
+        if self.condition in WET_CONDITIONS:
+            return WeatherMood.RAINY
+        if self.temperature_c >= HOT_FROM_C:
+            return WeatherMood.HOT
+        if self.temperature_c <= COLD_UP_TO_C:
+            return WeatherMood.COLD
+        return WeatherMood.PLEASANT
 
 
 def describe_code(code: int) -> str:

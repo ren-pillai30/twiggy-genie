@@ -50,3 +50,10 @@ class ChatRole(StrEnum):
     USER = "user"
     ASSISTANT = "assistant"
     TOOL = "tool"
+
+
+class WeatherMood(StrEnum):
+    RAINY = "rainy"
+    HOT = "hot"
+    COLD = "cold"
+    PLEASANT = "pleasant"

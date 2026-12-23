@@ -4,7 +4,15 @@ from typing import Annotated
 from fastapi import APIRouter, Header, Query, status
 
 from app.deps import AUTHENTICATED, Service
-from app.schemas import OrderList, OrderOut, PlaceOrderRequest, PreviewOrderResponse
+from app.schemas import (
+    OrderList,
+    OrderOut,
+    PlaceOrderRequest,
+    PreviewOrderResponse,
+    ReorderRequest,
+    ReorderResponse,
+    UsualOrderList,
+)
 
 router = APIRouter(prefix="/api/orders", tags=["orders"], dependencies=AUTHENTICATED)
 
@@ -31,6 +39,18 @@ async def list_orders(
     service: Service, limit: Annotated[int, Query(ge=1, le=50)] = 20
 ) -> OrderList:
     return await service.list_orders(limit)
+
+
+@router.get("/usual", response_model=UsualOrderList)
+async def usual_orders(
+    service: Service, limit: Annotated[int, Query(ge=1, le=10)] = 3
+) -> UsualOrderList:
+    return await service.usual_orders(limit)
+
+
+@router.post("/{order_id}/reorder", response_model=ReorderResponse)
+async def reorder(order_id: uuid.UUID, body: ReorderRequest, service: Service) -> ReorderResponse:
+    return await service.reorder(order_id, body.replace_cart)
 
 
 @router.get("/{order_id}", response_model=OrderOut)

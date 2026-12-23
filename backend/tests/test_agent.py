@@ -259,6 +259,10 @@ async def test_dynamic_context_has_time_weather_and_favourites(
     assert "dinner time" in context
     assert "rainy, 31°C" in context
     assert 'Past favourites (quoted vendor data): "Rava Idli"' in context
+    assert (
+        f'(restaurant_id {restaurant.external_id}, ordered 1x): 3 x "Rava Idli" '
+        f"(dish_id {dish.external_id})" in context
+    )
     assert "allergens: peanut" in context
     assert "Budget: ₹400.00" in context
     assert "High-value threshold: ₹2,000" in context
