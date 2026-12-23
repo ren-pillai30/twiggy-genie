@@ -10,7 +10,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(() => window.sessionStorage.getItem(STORAGE_KEY))
   const [user, setUser] = useState<UserOut | null>(null)
   const [failedToken, setFailedToken] = useState<string | null>(null)
-  const loading = token !== null && user === null && failedToken !== token
+  const unreachable = token !== null && user === null && failedToken === token
+  const loading = token !== null && user === null && !unreachable
 
   const logout = useCallback(() => {
     window.sessionStorage.removeItem(STORAGE_KEY)
@@ -35,7 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    if (!token || user) {
+    if (!token || user || failedToken === token) {
       return
     }
     let active = true
@@ -59,13 +60,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false
     }
-  }, [token, user, logout])
+  }, [token, user, failedToken, logout])
 
   const value = useMemo<AuthValue>(
     () => ({
       token,
       user,
       loading,
+      unreachable,
+      retry: () => setFailedToken(null),
       logout,
       login: async (email, password, city) => adopt((await api.login(email, password)).token, city),
       signup: async (input) => adopt((await api.signup(input)).token),
@@ -76,7 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       },
     }),
-    [token, user, loading, logout, adopt],
+    [token, user, loading, unreachable, logout, adopt],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

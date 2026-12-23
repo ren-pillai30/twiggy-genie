@@ -203,3 +203,42 @@ it('traps focus in the mobile menu and returns it on Escape', async () => {
   expect(document.getElementById('nav-drawer')).toBeNull()
   expect(document.activeElement).toBe(toggle)
 })
+
+function failing(times: number, failure: () => Promise<Response>) {
+  const seen = new Map<string, number>()
+  vi.stubGlobal('fetch', (input: string) => {
+    const count = (seen.get(String(input)) ?? 0) + 1
+    seen.set(String(input), count)
+    return count <= times ? failure() : Promise.resolve(respond(String(input)))
+  })
+}
+
+it.each([
+  ['a dropped connection', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ['a gateway error', () => Promise.resolve(new Response('<html>', { status: 502 }))],
+])('opens Genie normally after %s during a server restart', async (_, failure) => {
+  window.sessionStorage.setItem('twiggy.token', 'saved')
+  failing(1, failure)
+  open('/genie')
+  expect(await screen.findByRole('link', { name: 'Asha' }, { timeout: 4000 })).toBeTruthy()
+  expect(screen.getByRole('button', { name: /Bengaluru/ })).toBeTruthy()
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+})
+
+it('asks to retry instead of showing a half signed-in page when the server stays down', async () => {
+  vi.useFakeTimers()
+  try {
+    window.sessionStorage.setItem('twiggy.token', 'saved')
+    failing(7, () => Promise.reject(new TypeError('Failed to fetch')))
+    open('/genie')
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(screen.getByRole('heading', { name: 'Can’t reach the server' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Ask Genie' })).toBeNull()
+    expect(window.sessionStorage.getItem('twiggy.token')).toBe('saved')
+    act(() => screen.getByRole('button', { name: 'Retry' }).click())
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(screen.getByRole('link', { name: 'Asha' })).toBeTruthy()
+  } finally {
+    vi.useRealTimers()
+  }
+})

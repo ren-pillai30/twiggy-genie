@@ -1,3 +1,5 @@
+import { fetchThroughRestart } from './retry'
+
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
 
 export class ApiError extends Error {
@@ -78,7 +80,9 @@ export async function toApiError(response: Response): Promise<ApiError> {
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const response = await fetch(apiUrl(path), buildInit(options, 'application/json'))
+  const init = buildInit(options, 'application/json')
+  const send = init.method === 'GET' ? fetchThroughRestart : fetch
+  const response = await send(apiUrl(path), init)
   if (!response.ok) {
     noteUnauthorized(response, options)
     throw await toApiError(response)

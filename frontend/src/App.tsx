@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router'
 import { useAuth } from './auth/context'
 import { LOGIN_PATH, returnPathFrom, returnStateFor } from './auth/returnPath'
 import { BouncingDotsLoader } from './components/BouncingDotsLoader'
+import { ServerUnreachable } from './components/ServerUnreachable'
 import { GroupPage } from './pages/GroupPage'
 import { LandingPage, type Destination } from './pages/LandingPage'
 import { TestPaymentPage } from './pages/TestPaymentPage'
@@ -17,20 +18,26 @@ function SessionLoader() {
 }
 
 function ProtectedApp() {
-  const { token, loading } = useAuth()
+  const { token, loading, unreachable, retry, logout } = useAuth()
   const location = useLocation()
   if (loading) {
     return <SessionLoader />
+  }
+  if (unreachable) {
+    return <ServerUnreachable onRetry={retry} onSignOut={logout} />
   }
   return token ? <Workspace token={token} /> : <Navigate to={LOGIN_PATH} replace state={returnStateFor(location)} />
 }
 
 function Login() {
-  const { token, loading } = useAuth()
+  const { token, loading, unreachable, retry, logout } = useAuth()
   const { state } = useLocation()
   const [destination, setDestination] = useState<Destination | null>(null)
   if (loading) {
     return <SessionLoader />
+  }
+  if (unreachable) {
+    return <ServerUnreachable onRetry={retry} onSignOut={logout} />
   }
   return token ? (
     <Navigate to={destination?.path ?? returnPathFrom(state)} replace state={destination?.state} />

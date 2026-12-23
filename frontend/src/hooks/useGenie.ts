@@ -29,19 +29,20 @@ export interface GenieControls {
   announce: (text: string) => void
 }
 
-function describe(error: unknown): string {
+function describe(error: unknown, connectionLost: string): string {
   if (error instanceof ApiError) {
     return error.message
   }
   if (error instanceof DOMException && error.name === 'AbortError') {
     return 'Stopped.'
   }
-  return 'Something went wrong. Please try again.'
+  return error instanceof TypeError ? connectionLost : 'Something went wrong. Please try again.'
 }
 
 export function useGenie(token: string): GenieControls {
   const [state, dispatch] = useReducer(genieReducer, initialGenieState)
-  const { language } = useLanguage()
+  const { language, strings } = useLanguage()
+  const connectionLost = useRef(strings.connectionLost)
   const controller = useRef<AbortController | null>(null)
   const sessionRef = useRef<string | null>(null)
 
@@ -49,8 +50,12 @@ export function useGenie(token: string): GenieControls {
     sessionRef.current = state.sessionId
   }, [state.sessionId])
 
+  useEffect(() => {
+    connectionLost.current = strings.connectionLost
+  }, [strings.connectionLost])
+
   const report = useCallback((error: unknown) => {
-    dispatch({ type: 'notice', id: crypto.randomUUID(), text: describe(error), tone: 'error' })
+    dispatch({ type: 'notice', id: crypto.randomUUID(), text: describe(error, connectionLost.current), tone: 'error' })
   }, [])
 
   const announce = useCallback((text: string) => {
