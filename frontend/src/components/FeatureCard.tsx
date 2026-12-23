@@ -20,7 +20,7 @@ export function FeatureCard({ title, subtitle, badge, icon, onClick }: FeatureCa
       <span className="text-lg font-extrabold uppercase leading-tight tracking-tight text-ink-strong lg:text-[22px]">
         {title}
       </span>
-      <span className="mt-1.5 text-[15px] font-medium text-muted">{subtitle}</span>
+      <span className="mt-1.5 text-balance text-[15px] font-medium text-muted">{subtitle}</span>
       <span className="mt-3 rounded-lg bg-brand-soft px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide text-badge">
         {badge}
       </span>

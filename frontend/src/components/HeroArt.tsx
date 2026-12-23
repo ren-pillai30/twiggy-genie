@@ -2,7 +2,7 @@ function Thali() {
   return (
     <svg
       viewBox="0 0 320 320"
-      className="absolute -left-24 top-[272px] h-80 w-80 lg:top-10 lg:-left-32 xl:-left-16 2xl:left-4"
+      className="absolute -left-24 top-[392px] h-80 w-80 lg:top-10 lg:-left-32 xl:-left-16 2xl:left-4"
       focusable="false"
     >
       <circle cx="160" cy="160" r="156" fill="#d94300" />
@@ -39,7 +39,7 @@ function Bowl() {
   return (
     <svg
       viewBox="0 0 320 320"
-      className="absolute -right-24 top-[272px] h-80 w-80 lg:top-16 lg:-right-32 xl:-right-14 2xl:right-6"
+      className="absolute -right-24 top-[392px] h-80 w-80 lg:top-16 lg:-right-32 xl:-right-14 2xl:right-6"
       focusable="false"
     >
       <circle cx="160" cy="160" r="150" fill="#d94300" />

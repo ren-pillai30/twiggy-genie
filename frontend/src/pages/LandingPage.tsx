@@ -64,9 +64,12 @@ export function LandingPage({ onDestination }: { onDestination: (destination: De
       <main className="relative flex flex-1 flex-col overflow-hidden bg-hero">
         <HeroArt />
         <div className="relative mx-auto flex w-full max-w-[1120px] flex-1 flex-col px-4 pb-8 pt-10 sm:px-6 sm:pt-14 md:pb-12 lg:pt-20">
-          <h1 className="mx-auto max-w-[760px] text-balance text-center text-[32px] font-extrabold leading-[1.12] tracking-tight text-white sm:text-5xl lg:max-w-[680px] xl:max-w-[760px]">
+          <h1 className="mx-auto max-w-[760px] text-balance text-center text-[42px] font-extrabold leading-[1.05] tracking-tight text-white sm:text-7xl">
             <span className="block">{strings.authHeading}</span> <span className="block">{strings.authHeadingMore}</span>
           </h1>
+          <p className="mx-auto mt-4 max-w-[600px] text-balance text-center text-[19px] font-bold leading-snug text-white sm:mt-5 sm:text-xl">
+            {strings.landingPitch}
+          </p>
           <form
             role="search"
             onSubmit={submit}
