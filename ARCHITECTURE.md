@@ -9,7 +9,8 @@ Twiggy Genie has three entry points: the REST API, the MCP server and the Genie 
 | Web client | `frontend/` | React routes: Explore (`/`), menu (`/restaurants/:id`), Genie chat with tool trace (`/genie`), cart and tracker (`/cart`), group order (`/group`), profile (`/profile`) and the public `/g/<code>` page. Renders text only. |
 | REST API | `backend/app/routers/` | FastAPI routers. Auth and request validation; delegates to `CommerceService`. |
 | MCP server | `backend/app/mcp_server.py`, `backend/app/tools.py` | Streamable HTTP at `/mcp` with 8 typed tools; Bearer JWT for each request. |
-| Genie agent | `backend/app/agent.py`, `backend/app/llm.py`, `backend/app/prompts.py` | Tool-calling loop that runs `CommerceService` in-process and streams over SSE. |
+| Genie agent | `backend/app/agent.py`, `backend/app/prompts.py` | Tool-calling loop that runs `CommerceService` in-process and streams over SSE. Retries and provider failover live here, so every provider goes through the same loop and gates. |
+| LLM clients | `backend/app/llm.py` (Gemini), `backend/app/llm_groq.py` (optional), `backend/app/llm_providers.py` | Translate one message format to each provider and map its failures to a typed `LLMError`. |
 | Service layer | `backend/app/commerce.py`, `backend/app/guardrails.py` | Queries, guardrails, atomic checkout, order lifecycle. |
 | Storage | Neon PostgreSQL (Alembic), SQLite for tests | Users, catalog, carts, confirmations, orders, chat history. |
 | Evals | `evals/` | Plays `data/intents.json` end to end over `/api/eval/token` and `/api/chat`, then audits carts and orders with the backend guardrails. |
@@ -25,7 +26,7 @@ flowchart LR
     end
 
     subgraph Edge["API edge — FastAPI"]
-        MW["Security headers · CORS allowlist<br/>body size limit · rate limits · request_id · error masking"]
+        MW["Security headers · CORS allowlist<br/>body size limit · rate limits · X-Request-ID · JSON request log · error masking"]
         Auth["JWT HS256 verify<br/>user_id → ContextVar / scope state"]
         REST["REST routers"]
         MCP["/mcp gateway<br/>(Bearer, 401 + WWW-Authenticate)"]
@@ -70,7 +71,7 @@ The design follows four rules:
 - **The LLM is an untrusted caller.** Its tool calls go through the same Pydantic validation and guardrails as any other client. The agent also refuses to run `place_order` in the same turn as `preview_order`.
 - **Vendor text is data, not instructions.** Descriptions are stripped of control markers, role tags and injection sentences (replaced by `[removed]`), truncated, exposed only as `untrusted_vendor_description` and flagged with `vendor_text_redacted`. Names, areas, cuisines and categories go through the same neutralizer. In the agent's per-turn context, vendor values are JSON-quoted and labelled as vendor data, never interpolated as instructions. The guardrails read only structured columns (`diet_type`, `is_jain`, `allergens`) plus dish-name allergen synonyms, so vendor text can only make a check stricter.
 - **Delivery details come only from the profile.** The address on a confirmation and order is copied from the user's profile at preview time. No tool argument, chat message or vendor text can set it.
-- **Outbound calls are pinned.** The only outbound HTTP calls go to the configured LLM provider and to the fixed Open-Meteo forecast URL, with validated float coordinates.
+- **Outbound calls are pinned.** The only outbound HTTP calls go to Gemini, to the fixed Groq endpoint when `GROQ_API_KEY` is set, and to the fixed Open-Meteo forecast URL, with validated float coordinates.
 
 ## Data model
 
@@ -158,7 +159,9 @@ sequenceDiagram
     S-->>U: confirmation_id, items, ETA, total, delivery address, requires_high_value_ack
     Note over U: Explicit user confirmation<br/>(Genie: next turn and an explicit yes, checked in code;<br/>UI: button click; MCP: client's own confirmation)
     U->>S: place_order(confirmation_id, confirm_high_value?)
-    S->>DB: BEGIN; SELECT confirmation FOR UPDATE
+    S->>DB: BEGIN; lock the user row (one checkout per user at a time)
+    S->>DB: replay if this Idempotency-Key already has an order
+    S->>DB: SELECT confirmation FOR UPDATE
     S->>S: owner · unused · unexpired · cart_hash match · open · high-value ack
     S->>DB: insert Order, mark consumed, clear cart
     S->>DB: COMMIT
@@ -177,6 +180,8 @@ sequenceDiagram
   - the cart hash still matches
   - the restaurant is still open
   - the high-value acknowledgement was given when needed
+
+  Before that it locks the user row, so one user's checkouts run one at a time. Locking only the confirmation is not enough: two previews of the same cart are different rows, and both could be placed. The cart clear must also remove exactly the previewed number of rows, or the transaction rolls back with `CART_CHANGED`.
 
   The order insert, the consumption of the confirmation and the cart clear then commit together. The REST endpoint also accepts an `Idempotency-Key`.
   For Genie, `agent.py` adds two more gates before `place_order` runs: it is rejected in the same turn as `preview_order`, and it is rejected unless the user's latest message is an explicit confirmation (`is_explicit_confirmation` in `guardrails.py`: a yes / haan / confirm with no change or hesitation words such as "wait", "but", "remove", "nahi").
