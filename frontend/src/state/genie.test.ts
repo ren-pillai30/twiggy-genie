@@ -102,5 +102,6 @@ describe('genieReducer', () => {
     const done: ChatEvent = { type: 'done', data: { usage: { prompt_tokens: 100, output_tokens: 10 } } }
     const twice = run([done], run([done]))
     expect(twice.usage).toEqual({ prompt_tokens: 200, output_tokens: 20 })
+    expect(twice.turnUsage).toEqual({ prompt_tokens: 100, output_tokens: 10 })
   })
 })

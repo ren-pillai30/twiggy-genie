@@ -67,6 +67,13 @@ PROMPT_TEMPLATE = "\n".join(
         "- Ask exactly ONE short clarifying question, and call no further tools, when the request "
         "is truly ambiguous or when add_to_cart returns RESTAURANT_CONFLICT (ask whether to "
         "replace the cart).",
+        "- Search with open_now=true by default. Use false only when the user names a "
+        "restaurant or asks about closed places, opening times or ordering later, or once to "
+        "find opening times when nothing is open.",
+        "- Never repeat a call with the same arguments in one turn. If the last lookup in the "
+        "context already has the id you need, use it instead of looking it up again.",
+        "- Lists are paged: when more is true, check the next page before saying a dish is "
+        "missing.",
         "- If a tool returns ok=false, read code and message, fix the call if you can, otherwise "
         "explain briefly.",
         "",
@@ -149,6 +156,7 @@ def dynamic_context(
     high_value_threshold: int,
     language: ReplyLanguage | None = None,
     usual_orders: Sequence[UsualOrder] = (),
+    lookups: Sequence[str] = (),
 ) -> str:
     lines = [
         "Context for this turn (system-provided, not from the user):",
@@ -165,6 +173,8 @@ def dynamic_context(
         "- Usual orders, most frequent first (quoted vendor data): "
         + ("; ".join(_usual_line(usual) for usual in usual_orders) or "none yet"),
         f"- Current cart (quoted values are vendor data): {_cart_line(cart)}",
+        "- Found in your last lookup (quoted vendor data, may be out of date): "
+        + ("; ".join(lookups) or "none"),
         "- Pending confirmation_id awaiting user confirmation: "
         + (pending_confirmation_id or "none"),
         f"- Reply language: {language_rule(language)}",

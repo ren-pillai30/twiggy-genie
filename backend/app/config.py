@@ -88,6 +88,9 @@ class Settings(BaseSettings):
     agent_turn_timeout_seconds: float = Field(default=60, gt=0, le=300)
     agent_max_tool_calls: int = Field(default=8, ge=1, le=8)
     agent_max_message_chars: int = Field(default=1000, ge=1, le=1000)
+    agent_search_page_size: int = Field(default=8, ge=1, le=50)
+    agent_menu_page_size: int = Field(default=15, ge=1, le=100)
+    agent_full_catalog_results: int = Field(default=2, ge=1, le=8)
     agent_history_messages: int = Field(default=20, ge=0, le=100)
     past_orders_window: int = Field(default=20, ge=1, le=200)
 

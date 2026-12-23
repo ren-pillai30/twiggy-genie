@@ -132,6 +132,7 @@ export function Workspace({ token }: { token: string }) {
                     trace={state.trace}
                     order={state.order}
                     usage={state.usage}
+                    turnUsage={state.turnUsage}
                     onStatus={onOrderStatus}
                   />
                 </div>

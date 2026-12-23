@@ -252,6 +252,21 @@ Full 40-intent run against a local API seeded from `data/`, using `python evals/
 - **Rate limits:** Gemini returns HTTP 429 when calls are concurrent. The harness retries any intent that ends in `LLM_UNAVAILABLE` or HTTP 429 with a new eval user and exponential backoff (`--retries`, `--backoff`, capped at 120 s), and `--delay` spaces out intents. The table shows the retry count. Tokens spent on discarded attempts are not counted.
 - **Windows console:** the failures table used to join tool names with `→`, which crashed `print` on the cp1252 console. It now uses `->`.
 
+### Token use before and after the 2026-12-23 changes (partial)
+
+Genie now sends the model paged, slimmer search and menu results, shortens older ones, compacts the tool declarations and reuses repeated lookups. `/mcp` output is unchanged. Both runs used the same 10 intents (2, 3, 4, 6, 7, 8, 9, 10, 12, 13) and the same four-message chat, against a local API with its clock set to 1 PM IST. Counts are Gemini's reported `usage`; discarded attempts are left out. It is one run each, so expect some variation.
+
+| Metric | Before | After |
+| --- | --- | --- |
+| Avg prompt tokens / intent | 12412 | 8629 |
+| Avg output tokens / intent | 125 | 134 |
+| Prompt tokens, four-message chat | 38110 | 22356 |
+| Avg tool calls / intent | 2.6 | 2.3 |
+| Intents passed | 9/10 (failed: 2) | 9/10 (failed: 2) |
+| Constraint violations | 0 | 0 |
+
+The 40-intent table above predates this change.
+
 ### Rerun after the 2026-12-22 changes (partial)
 
 After adding the explicit-confirmation gate, the delivery address and the `open_now=false` default, the sweep was rerun against a local API (`--concurrency 1 --delay 5 --retries 3 --backoff 15`). It was stopped after 27 of 40 intents because Gemini started returning HTTP 429 on every call (89 rate-limit responses), so the rest could only end in `LLM_UNAVAILABLE`. Unedited per-intent outcome for those 27:
@@ -292,7 +307,7 @@ The run happened between 03:40 and 04:19 IST, when every restaurant in the datas
 - **Safe swap.** Cart items offer "Less spicy", "Cheaper" and "Veg alternative" where they make sense. The server picks a safe dish from the same restaurant (`POST /api/cart/items/{dish_id}/swap`).
 - **Combo builder.** Give a budget and one or two people, and it finds a main for each person plus a shared side or drink from open restaurants in the user's city (`GET /api/combos`). The dataset has no course field, so the course is inferred from the dish name in `backend/app/dish_choice.py`.
 - **Route line.** The order tracker moves a rider along an inline SVG route as live status events arrive, and stops where an order is cancelled.
-- **Tool trace.** Every tool call shows its arguments, result code and duration, along with running token usage.
+- **Tool trace.** Every tool call shows its arguments, result code and duration, along with the model's own token counts, split into in and out for the last turn and the whole chat.
 - **Idempotent checkout.** The confirm button sends an `Idempotency-Key`, so a retry never double-charges.
 - **Prompt-injection hardening.** All 8 injected descriptions in `data/restaurants.json` are redacted (`[removed]`) and flagged with `vendor_text_redacted`; vendor names are neutralized too, and the agent sees vendor values only as quoted data.
 

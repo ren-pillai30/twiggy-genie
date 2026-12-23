@@ -3,18 +3,19 @@ import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from app.auth import bind_user
 from app.commerce import Clock
 from app.config import Settings
 from app.enums import ChatRole, ReplyLanguage
+from app.genie_tools import GENIE_TOOLS, brief, llm_payload
 from app.guardrails import is_explicit_confirmation
 from app.llm import LLMClient, LLMError, LLMMessage, TextDelta, ToolCall, Usage
 from app.prompts import dynamic_context, system_prompt
 from app.schemas import ChatHistoryItem, ToolResult
-from app.tools import AGENT_TOOLS, ServiceFactory, ToolRunner, ToolSpec, failure
+from app.tools import ServiceFactory, ToolRunner, ToolSpec, failure
 from app.weather import Weather
 
 logger = logging.getLogger("twiggy.agent")
@@ -43,14 +44,40 @@ class TurnState:
     prompt_tokens: int = 0
     output_tokens: int = 0
     records: list[ChatHistoryItem] = field(default_factory=list)
+    cart_version: int = 0
+    seen: dict[str, tuple[int, ToolResult[Any]]] = field(default_factory=dict)
+
+
+def _call_key(call: ToolCall) -> str:
+    return json.dumps([call.name, call.args], sort_keys=True, default=str)
+
+
+def _condense_catalog(messages: list[LLMMessage], keep: int) -> None:
+    step = max((i for i, message in enumerate(messages) if message.tool_calls), default=0)
+    full: set[str] = set()
+    for index in range(len(messages) - 1, -1, -1):
+        call, payload = messages[index].tool_call, messages[index].tool_result
+        if call is None or payload is None or "data" not in payload:
+            continue
+        summary = brief(call.name, payload)
+        if summary is None:
+            continue
+        key = _call_key(call)
+        if index > step or (key not in full and len(full) < keep):
+            full.add(key)
+        else:
+            messages[index] = replace(messages[index], tool_result={"ok": True, "summary": summary})
 
 
 def _record(call: ToolCall, result: ToolResult[Any]) -> ChatHistoryItem:
+    seen = brief(call.name, llm_payload(call.name, result))
     summary = {"name": call.name, "ok": result.ok, "code": result.code}
     return ChatHistoryItem(
         role=ChatRole.TOOL,
         content=json.dumps(summary),
-        tool_calls=[{"id": call.id, "name": call.name, "args": call.args, **summary}],
+        tool_calls=[
+            {"id": call.id, "name": call.name, "args": call.args, **summary, "brief": seen}
+        ],
     )
 
 
@@ -64,7 +91,7 @@ class GenieAgent:
         weather: WeatherProvider,
         clock: Clock,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-        tools: Sequence[ToolSpec] = AGENT_TOOLS,
+        tools: Sequence[ToolSpec] = GENIE_TOOLS,
     ) -> None:
         self.settings = settings
         self.factory = factory
@@ -76,23 +103,34 @@ class GenieAgent:
         self.tools_by_name = {spec.name: spec for spec in self.tools}
         self.runner = ToolRunner(factory)
 
-    async def _history(self, session_id: uuid.UUID) -> tuple[list[LLMMessage], str | None]:
+    async def _history(
+        self, session_id: uuid.UUID
+    ) -> tuple[list[LLMMessage], str | None, list[str]]:
         async with self.factory() as service:
             items = await service.chat_history(session_id, self.settings.agent_history_messages)
         messages: list[LLMMessage] = []
         pending: str | None = None
+        lookups: list[str] = []
+        turn_lookups: list[str] = []
         for item in items:
             if item.role is ChatRole.USER and item.content:
                 messages.append(LLMMessage(role="user", text=item.content))
+            elif item.role is ChatRole.TOOL:
+                found = [str(call["brief"]) for call in item.tool_calls or [] if call.get("brief")]
+                turn_lookups.extend(found)
             elif item.role is ChatRole.ASSISTANT:
+                lookups = turn_lookups or lookups
+                turn_lookups = []
                 pending = (item.meta or {}).get(PENDING_KEY)
                 if item.content:
                     messages.append(LLMMessage(role="assistant", text=item.content))
         while messages and messages[0].role != "user":
             messages.pop(0)
-        return messages, pending
+        return messages, pending, lookups[-1:]
 
-    async def _context(self, pending: str | None, language: ReplyLanguage | None) -> str:
+    async def _context(
+        self, pending: str | None, language: ReplyLanguage | None, lookups: Sequence[str]
+    ) -> str:
         async with self.factory() as service:
             profile = await service.agent_profile()
             past = await service.top_past_dishes(3)
@@ -112,6 +150,7 @@ class GenieAgent:
             pending_confirmation_id=pending,
             high_value_threshold=self.settings.high_value_threshold,
             language=language,
+            lookups=lookups,
         )
 
     async def _complete(
@@ -178,6 +217,27 @@ class GenieAgent:
             )
         return None
 
+    async def _run_once(
+        self,
+        spec: ToolSpec,
+        call: ToolCall,
+        state: TurnState,
+        *,
+        user_id: uuid.UUID,
+        request_id: str | None,
+    ) -> ToolResult[Any]:
+        key = _call_key(call)
+        seen_at, earlier = state.seen.get(key, (-1, None))
+        if earlier is not None and seen_at == state.cart_version:
+            return earlier
+        result = await self.runner.run(spec, call.args, user_id=user_id, request_id=request_id)
+        placing = spec.name == "place_order"
+        if result.ok and (spec.mutates_cart or placing):
+            state.cart_version += 1
+        if not placing and result.code != "INTERNAL_ERROR":
+            state.seen[key] = (state.cart_version, result)
+        return result
+
     async def _execute(
         self,
         call: ToolCall,
@@ -195,8 +255,8 @@ class GenieAgent:
             result = failure("TOOL_LIMIT_REACHED", "Tool limit reached for this turn. Reply now.")
         else:
             state.tool_calls += 1
-            result = self._guard(call, state) or await self.runner.run(
-                spec, call.args, user_id=user_id, request_id=request_id
+            result = self._guard(call, state) or await self._run_once(
+                spec, call, state, user_id=user_id, request_id=request_id
             )
         payload = result.model_dump(mode="json")
         await emit("tool_result", {"id": call.id, "name": call.name, **payload})
@@ -224,6 +284,7 @@ class GenieAgent:
         for _ in range(self.settings.agent_max_tool_calls + 1):
             can_use_tools = state.tool_calls < self.settings.agent_max_tool_calls
             tools = self.tools if can_use_tools else ()
+            _condense_catalog(messages, self.settings.agent_full_catalog_results)
             text, calls = await self._complete(context, messages, tools, emit, state)
             if not calls or not tools:
                 state.text = text
@@ -235,7 +296,7 @@ class GenieAgent:
                 )
                 messages.append(
                     LLMMessage(
-                        role="tool", tool_call=call, tool_result=result.model_dump(mode="json")
+                        role="tool", tool_call=call, tool_result=llm_payload(call.name, result)
                     )
                 )
 
@@ -273,7 +334,7 @@ class GenieAgent:
             )
             await emit("done", {"session_id": str(session_id), "tool_calls": 0})
             return
-        history, pending = await self._history(session_id)
+        history, pending, lookups = await self._history(session_id)
         state = TurnState(
             pending_in=pending,
             language=language,
@@ -281,7 +342,7 @@ class GenieAgent:
         )
         try:
             async with asyncio.timeout(self.settings.agent_turn_timeout_seconds):
-                context = await self._context(pending, language)
+                context = await self._context(pending, language, lookups)
                 messages = [*history, LLMMessage(role="user", text=text)]
                 await self._loop(
                     state, messages, context, user_id=user_id, request_id=request_id, emit=emit

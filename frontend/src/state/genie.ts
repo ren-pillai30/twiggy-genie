@@ -34,6 +34,7 @@ export interface GenieState {
   order: OrderOut | null
   streaming: boolean
   usage: TokenUsage
+  turnUsage: TokenUsage
 }
 
 export type GenieAction =
@@ -48,6 +49,8 @@ export type GenieAction =
   | { type: 'order_set'; order: OrderOut }
   | { type: 'reset' }
 
+const NO_USAGE: TokenUsage = { prompt_tokens: 0, output_tokens: 0 }
+
 export const initialGenieState: GenieState = {
   sessionId: null,
   entries: [],
@@ -57,7 +60,8 @@ export const initialGenieState: GenieState = {
   preview: null,
   order: null,
   streaming: false,
-  usage: { prompt_tokens: 0, output_tokens: 0 },
+  usage: NO_USAGE,
+  turnUsage: NO_USAGE,
 }
 
 function isPreview(value: unknown): value is PreviewOrderResponse {
@@ -145,6 +149,7 @@ function applyEvent(state: GenieState, event: ChatEvent, at: number): GenieState
               output_tokens: state.usage.output_tokens + usage.output_tokens,
             }
           : state.usage,
+        turnUsage: usage ?? NO_USAGE,
       }
     }
   }

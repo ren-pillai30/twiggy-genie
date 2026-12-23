@@ -1390,12 +1390,23 @@ class CommerceService:
         chat = await self._owned_chat(session_id)
         if limit == 0:
             return []
+        owned = (ChatMessage.session_id == chat.id) & (ChatMessage.user_id == chat.user_id)
+        spoken = (
+            select(ChatMessage.created_at)
+            .where(owned, ChatMessage.role != ChatRole.TOOL.value)
+            .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+            .limit(limit)
+            .subquery()
+        )
         rows = (
             await self.session.scalars(
                 select(ChatMessage)
-                .where(ChatMessage.session_id == chat.id, ChatMessage.user_id == chat.user_id)
+                .where(
+                    owned,
+                    ChatMessage.created_at
+                    >= select(func.min(spoken.c.created_at)).scalar_subquery(),
+                )
                 .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
-                .limit(limit)
             )
         ).all()
         return [

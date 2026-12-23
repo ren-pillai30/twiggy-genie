@@ -28,6 +28,11 @@ def markdown_table(summary: Summary) -> str:
             f"{summary.intent_p50_ms:.0f} ms / {summary.intent_p95_ms:.0f} ms",
         ),
         ("Tokens (prompt / output)", f"{summary.prompt_tokens} / {summary.output_tokens}"),
+        (
+            "Avg tokens / intent (prompt / output)",
+            f"{summary.prompt_tokens / max(summary.total, 1):.0f}"
+            f" / {summary.output_tokens / max(summary.total, 1):.0f}",
+        ),
         ("Estimated cost (total)", _money(summary.est_cost_usd)),
         ("Estimated cost / intent", _money(summary.est_cost_per_intent_usd)),
     ]

@@ -13,6 +13,10 @@ from app.tools import ToolSpec
 RETRYABLE_STATUS = frozenset({408, 429, 500, 502, 503, 504})
 SCHEMA_DROP_KEYS = frozenset({"title", "$defs", "additionalProperties"})
 
+SERVER_ONLY_KEYS = frozenset(
+    {"default", "format", "pattern", "minLength", "maxLength", "minItems", "maxItems"}
+)
+
 
 class LLMError(Exception):
     def __init__(self, message: str, status: int | None = None) -> None:
@@ -85,12 +89,34 @@ def inline_schema(schema: dict[str, Any]) -> dict[str, Any]:
     return resolved
 
 
+def compact_schema(node: Any) -> Any:
+    if isinstance(node, list):
+        return [compact_schema(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    options = [item for item in node.get("anyOf", []) if item.get("type") != "null"]
+    if options:
+        return compact_schema(options[0])
+    compact = {
+        key: compact_schema(value)
+        for key, value in node.items()
+        if key not in SERVER_ONLY_KEYS and key != "properties"
+    }
+    if "properties" in node:
+        compact["properties"] = {
+            name: compact_schema(value) for name, value in node["properties"].items()
+        }
+    return compact
+
+
 def function_declarations(tools: Sequence[ToolSpec]) -> list[types.FunctionDeclaration]:
     return [
         types.FunctionDeclaration(
             name=spec.name,
             description=spec.description,
-            parameters_json_schema=inline_schema(spec.input_model.model_json_schema()),
+            parameters_json_schema=compact_schema(
+                inline_schema(spec.input_model.model_json_schema())
+            ),
         )
         for spec in tools
     ]
@@ -176,7 +202,8 @@ class GeminiClient:
                 if chunk.usage_metadata is not None:
                     usage = Usage(
                         prompt_tokens=chunk.usage_metadata.prompt_token_count or 0,
-                        output_tokens=chunk.usage_metadata.candidates_token_count or 0,
+                        output_tokens=(chunk.usage_metadata.candidates_token_count or 0)
+                        + (chunk.usage_metadata.thoughts_token_count or 0),
                     )
                 for candidate in chunk.candidates or []:
                     for part in (candidate.content.parts if candidate.content else None) or []:

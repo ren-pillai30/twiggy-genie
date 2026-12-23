@@ -11,6 +11,8 @@ import { OrderBill } from './OrderBill'
 import { RouteLine } from './RouteLine'
 import { Button, SectionTitle } from './ui'
 
+const COUNT = new Intl.NumberFormat('en-IN')
+
 const STATUS_DOT: Record<TraceEntry['status'], string> = {
   running: 'animate-pulse bg-brand',
   ok: 'bg-veg',
@@ -40,6 +42,18 @@ function TraceRow({ entry }: { entry: TraceEntry }) {
         </p>
       )}
     </li>
+  )
+}
+
+function TokenCount({ label, usage }: { label: string; usage: TokenUsage }) {
+  const { strings } = useLanguage()
+  return (
+    <div className="flex flex-wrap justify-between gap-x-3">
+      <dt>{label}</dt>
+      <dd className="font-bold text-ink">
+        {COUNT.format(usage.prompt_tokens)} {strings.tokensIn} / {COUNT.format(usage.output_tokens)} {strings.tokensOut}
+      </dd>
+    </div>
   )
 }
 
@@ -145,24 +159,22 @@ interface TracePaneProps {
   trace: TraceEntry[]
   order: OrderOut | null
   usage: TokenUsage
+  turnUsage: TokenUsage
   onStatus?: StatusListener | undefined
 }
 
-export function TracePane({ token, trace, order, usage, onStatus }: TracePaneProps) {
+export function TracePane({ token, trace, order, usage, turnUsage, onStatus }: TracePaneProps) {
   const { strings } = useLanguage()
   return (
     <div className="space-y-6">
       <OrderCard token={token} order={order} onStatus={onStatus} />
       {order && <OrderBill order={order} token={token} />}
       <section className="rounded-2xl border border-line bg-canvas p-5 shadow-[var(--shadow-card)]" aria-label={strings.trace}>
-        <SectionTitle
-          title={strings.toolTrace}
-          aside={
-            <span className="rounded-full bg-strip px-2.5 py-1 text-[11px] font-bold text-muted tabular-nums">
-              {usage.prompt_tokens + usage.output_tokens} tok
-            </span>
-          }
-        />
+        <SectionTitle title={strings.toolTrace} />
+        <dl className="mt-3 space-y-1 rounded-xl bg-strip px-3 py-2 text-xs text-muted tabular-nums">
+          <TokenCount label={strings.tokensTurn} usage={turnUsage} />
+          <TokenCount label={strings.tokensSession} usage={usage} />
+        </dl>
         <div className="mt-2 max-h-[420px] overflow-y-auto">
           {trace.length === 0 ? (
             <p className="py-2 text-sm text-muted">{strings.traceEmpty}</p>
