@@ -423,8 +423,13 @@ class CommerceService:
             dish_conditions.append(Dish.spice_level >= request.min_spice_level)
         candidates = (await self.session.scalars(select(Dish).where(*dish_conditions))).all()
 
+        places = {restaurant.id: restaurant for restaurant in restaurants}
         by_restaurant: dict[uuid.UUID, list[Dish]] = defaultdict(list)
         for dish in self._safe_dishes(candidates, diets, restricted):
+            if request.max_eta_minutes is not None:
+                _, minutes = self._eta(places[dish.restaurant_id], [dish], user)
+                if minutes > request.max_eta_minutes:
+                    continue
             by_restaurant[dish.restaurant_id].append(dish)
 
         summaries = [
@@ -434,8 +439,6 @@ class CommerceService:
         ]
         if request.open_now:
             summaries = [summary for summary in summaries if summary.is_open_now]
-        if request.max_eta_minutes is not None:
-            summaries = [s for s in summaries if s.eta_minutes <= request.max_eta_minutes]
         summaries.sort(key=lambda item: (not item.is_open_now, -item.rating, item.eta_minutes))
         limited = summaries[: request.limit or self.settings.search_default_limit]
         return SearchRestaurantsResponse(
@@ -526,6 +529,12 @@ class CommerceService:
             dishes=items,
             hidden_unsafe_count=hidden,
         )
+
+    async def dish_etas(self, restaurant_ref: str) -> dict[str, int]:
+        user = await self._user()
+        restaurant = await self._restaurant_by_ref(restaurant_ref)
+        dishes = await self.session.scalars(select(Dish).where(Dish.restaurant_id == restaurant.id))
+        return {dish.external_id: self._eta(restaurant, [dish], user)[1] for dish in dishes}
 
     async def _cart_rows(self, user_id: uuid.UUID) -> list[CartRow]:
         result = await self.session.execute(
@@ -896,6 +905,23 @@ class CommerceService:
             requires_high_value_ack=high_value,
             warning=warning,
         )
+
+    async def is_confirmation_current(self, confirmation_id: uuid.UUID) -> bool:
+        user = await self._user()
+        confirmation = await self.session.scalar(
+            select(OrderConfirmation).where(
+                OrderConfirmation.id == confirmation_id, OrderConfirmation.user_id == user.id
+            )
+        )
+        if confirmation is None or confirmation.consumed:
+            return False
+        if presenters.is_expired(confirmation.expires_at, self._now()):
+            return False
+        rows = await self._cart_rows(user.id)
+        if not rows or confirmation.delivery_address != user.address:
+            return False
+        lines = [presenters.cart_line(dish, item.quantity) for item, dish, _ in rows]
+        return presenters.cart_hash(rows[0][2].id, lines) == confirmation.cart_hash
 
     async def _serialize_checkout(self, user_id: uuid.UUID) -> None:
         await self.session.execute(

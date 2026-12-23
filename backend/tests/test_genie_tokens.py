@@ -49,6 +49,7 @@ async def test_llm_sees_slim_rows_while_events_and_mcp_keep_everything(
         "open_time",
         "close_time",
     }
+    streamed = named(events, "tool_result")[1]["data"]
     assert menu["data"]["dishes"] == [
         {
             "id": dish.external_id,
@@ -59,10 +60,10 @@ async def test_llm_sees_slim_rows_while_events_and_mcp_keep_everything(
             "spice_level": 2,
             "allergens": ["egg"],
             "rating": 4.5,
+            "eta_min": streamed["dishes"][0]["eta_minutes"],
             "egg": True,
         }
     ]
-    streamed = named(events, "tool_result")[1]["data"]
     assert "untrusted_vendor_description" in streamed["dishes"][0]
     mcp = await ToolRunner(app.state.services).run(
         CORE["get_menu"], {"restaurant_id": place.external_id}, user_id=user_id

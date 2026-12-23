@@ -1,6 +1,7 @@
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from decimal import Decimal
 from typing import Annotated, Any, TypeVar
 
 from pydantic import BaseModel, BeforeValidator, Field, StringConstraints
@@ -17,6 +18,7 @@ from app.schemas import (
     FavoriteList,
     FavoriteState,
     GetMenuInput,
+    MenuDish,
     MenuResponse,
     OrderDetail,
     PlaceOrderRequest,
@@ -55,6 +57,22 @@ class GenieSearchInput(SearchRestaurantsRequest):
 
 class GenieMenuInput(GetMenuInput):
     page: PageNumber = 1
+    query: Annotated[str, Field(max_length=100)] | None = None
+    max_price: Annotated[Decimal, Field(ge=0, le=100_000)] | None = None
+    min_spice_level: Annotated[int, Field(ge=0, le=5)] | None = None
+    max_eta_minutes: Annotated[int, Field(ge=1, le=240)] | None = None
+
+    def matches(self, dish: MenuDish, eta: int) -> bool:
+        return (
+            (self.query is None or self.query.strip().lower() in dish.name.lower())
+            and (self.max_price is None or dish.price <= self.max_price)
+            and (self.min_spice_level is None or (dish.spice_level or 0) >= self.min_spice_level)
+            and (self.max_eta_minutes is None or eta <= self.max_eta_minutes)
+        )
+
+
+class GenieMenuDish(MenuDish):
+    eta_minutes: int
 
 
 class GenieSearchPage(SearchResponse):
@@ -64,6 +82,7 @@ class GenieSearchPage(SearchResponse):
 
 
 class GenieMenuPage(MenuResponse):
+    dishes: list[GenieMenuDish]  # type: ignore[assignment]
     page: int
     total: int
     more: bool
@@ -126,13 +145,19 @@ async def _search(service: CommerceService, params: GenieSearchInput) -> BaseMod
 
 async def _menu(service: CommerceService, params: GenieMenuInput) -> BaseModel:
     menu = await service.get_menu(params.restaurant_id, params.include_unsafe)
-    shown, more = _page(menu.dishes, params.page, service.settings.agent_menu_page_size)
+    etas = await service.dish_etas(params.restaurant_id)
+    matching = [
+        GenieMenuDish(**dish.model_dump(), eta_minutes=etas[dish.id])
+        for dish in menu.dishes
+        if params.matches(dish, etas[dish.id])
+    ]
+    shown, more = _page(matching, params.page, service.settings.agent_menu_page_size)
     return GenieMenuPage(
         restaurant=menu.restaurant,
         hidden_unsafe_count=menu.hidden_unsafe_count,
         dishes=shown,
         page=params.page,
-        total=len(menu.dishes),
+        total=len(matching),
         more=more,
     )
 
@@ -262,7 +287,9 @@ _OVERRIDES: dict[str, dict[str, Any]] = {
     },
     MENU: {
         "description": "Get a restaurant's menu. Unsafe dishes are hidden unless include_unsafe "
-        "is true. Results are paged: when more is true, page=2 returns the next dishes.",
+        "is true. Optional filters: query (words in the dish name), max_price, min_spice_level, "
+        "max_eta_minutes. Each dish has its own eta_min; the restaurant's eta_min is for its "
+        "slowest dish. Results are paged: when more is true, page=2 returns the next dishes.",
         "input_model": GenieMenuInput,
         "output_model": GenieMenuPage,
         "handler": _menu,
@@ -302,6 +329,7 @@ def _slim_dish(row: Payload) -> Payload:
         "spice_level": row["spice_level"],
         "allergens": row["allergens"],
         "rating": row["rating"],
+        "eta_min": row["eta_minutes"],
     }
     if row["diet_type"] == DishDiet.EGGETARIAN.value:
         slim["egg"] = True

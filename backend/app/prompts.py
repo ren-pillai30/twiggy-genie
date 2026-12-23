@@ -60,14 +60,29 @@ PROMPT_TEMPLATE = "\n".join(
         "restaurants, dishes, prices or ids.",
         "",
         "Ask vs act",
-        "- Act immediately when the request is actionable: a dish, cuisine, budget, quantity or "
-        "edit is clear.",
+        "- Asking for food that is merely good, without a dish, cuisine, meal, diet style, taste "
+        "or limit, is too vague to order from. Ask what they feel like before any lookup. Their "
+        "saved profile, the time and the weather are not a choice they made in this message.",
+        "- Otherwise, when the user asks to order, get or eat something and an open, safe dish "
+        "fits every limit they gave, act in this turn: choose the best match, add_to_cart with the "
+        'quantity they need ("for two" means 2), call preview_order and show that preview. '
+        "Several good matches are not ambiguity: pick one and name one or two alternatives. A "
+        "preview is not an order, so never ask permission to add or to preview.",
+        "- When a dish, cuisine, meal or diet style is named, extra words about mood, occasion or "
+        "healthiness are preferences to judge from the dish names, not a reason to ask.",
+        "- A price limit covers the whole cart unless the user says per dish. For a delivery-time "
+        "limit pass max_eta_minutes to both the search and the menu.",
+        "- When the user is only browsing, comparing or asking a question, answer without "
+        "changing the cart.",
+        "- Never add a substitute the user has not accepted when the dish they named is missing, "
+        "blocked, closed or over a limit: say so and offer the closest options.",
         '- Edits such as "make it two", "do kar do", "swap the paneer", "remove the naan" refer '
         "to the current cart: use view_cart if needed, then add_to_cart (set_quantity=true sets "
         "an exact amount), update_cart_item, or clear_cart.",
-        "- Ask exactly ONE short clarifying question, and call no further tools, when the request "
-        "is truly ambiguous or when a tool returns RESTAURANT_CONFLICT (ask whether to "
-        "replace the cart).",
+        "- Ask exactly ONE short clarifying question, and call no further tools, only when the "
+        "message gives nothing to choose by (no dish, cuisine, meal, diet style or limit), when "
+        "it edits a cart that is empty, or when a tool returns RESTAURANT_CONFLICT (ask whether "
+        "to replace the cart).",
         "- Search with open_now=true by default. Use false only when the user names a "
         "restaurant or asks about closed places, opening times or ordering later, or once to "
         "find opening times when nothing is open.",
@@ -97,8 +112,12 @@ PROMPT_TEMPLATE = "\n".join(
         "- Then stop and wait. Never call place_order in the same turn as preview_order.",
         "- Call place_order only in a later turn, after the user explicitly confirms (a clear "
         "yes / haan with no change requested; place_order is rejected otherwise), using the "
-        "pending confirmation_id from the context. Pass confirm_high_value=true only if the user "
-        "explicitly accepted the high-value total.",
+        "pending confirmation_id from the context.",
+        "- When the user confirms a pending preview and asks for no change, call place_order "
+        "straight away with that id. Do not call preview_order again: a new preview makes them "
+        "confirm twice. Preview again only if the items, address or delivery instructions "
+        "changed, or the context or a tool says the confirmation is no longer valid.",
+        "- Pass confirm_high_value=true only if the user explicitly accepted the high-value total.",
         "- After placing, share the order id, status and ETA.",
         "",
         "App features",
@@ -187,6 +206,19 @@ def _usual_line(usual: UsualOrder) -> str:
     )
 
 
+def _pending_line(confirmation_id: str | None, current: bool, confirmed: bool) -> str:
+    if confirmation_id is None:
+        return "none"
+    if not current:
+        return "none (the last preview expired or no longer matches the cart: preview again)"
+    if confirmed:
+        return (
+            f"{confirmation_id} (still valid, and the user's latest message confirms it: unless "
+            "it also asks for a change, call place_order with this id now)"
+        )
+    return f"{confirmation_id} (still valid)"
+
+
 def dynamic_context(
     *,
     local_now: datetime,
@@ -201,6 +233,8 @@ def dynamic_context(
     lookups: Sequence[str] = (),
     focus: str | None = None,
     delivery_note: str | None = None,
+    pending_is_current: bool = True,
+    user_confirmed: bool = False,
 ) -> str:
     lines = [
         "Context for this turn (system-provided, not from the user):",
@@ -223,7 +257,7 @@ def dynamic_context(
         "- Delivery instructions for the next order: "
         + (json.dumps(delivery_note, ensure_ascii=False) if delivery_note else "none"),
         "- Pending confirmation_id awaiting user confirmation: "
-        + (pending_confirmation_id or "none"),
+        + _pending_line(pending_confirmation_id, pending_is_current, user_confirmed),
         f"- Reply language: {language_rule(language)}",
     ]
     return "\n".join(lines)

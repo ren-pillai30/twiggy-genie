@@ -75,6 +75,7 @@ class TurnState:
     note: DeliveryNote | None = None
     language: ReplyLanguage | None = None
     user_confirmed: bool = False
+    ready_to_place: bool = False
     tool_calls: int = 0
     previewed: str | None = None
     placed: bool = False
@@ -183,7 +184,17 @@ class GenieAgent:
                     memory.note = None
         return memory
 
-    async def _context(self, memory: ChatMemory, language: ReplyLanguage | None) -> str:
+    async def _pending_is_current(self, memory: ChatMemory) -> bool:
+        if memory.pending is None:
+            return False
+        async with self.factory() as service:
+            return await service.is_confirmation_current(uuid.UUID(memory.pending))
+
+    async def _context(
+        self, memory: ChatMemory, state: TurnState, language: ReplyLanguage | None
+    ) -> str:
+        current = await self._pending_is_current(memory)
+        state.ready_to_place = current and state.user_confirmed
         async with self.factory() as service:
             profile = await service.agent_profile()
             past = await service.top_past_dishes(3)
@@ -201,6 +212,8 @@ class GenieAgent:
             usual_orders=usual.usuals,
             cart=cart,
             pending_confirmation_id=memory.pending,
+            pending_is_current=current,
+            user_confirmed=state.user_confirmed,
             high_value_threshold=self.settings.high_value_threshold,
             language=language,
             lookups=memory.lookups,
@@ -287,7 +300,13 @@ class GenieAgent:
         raise LLMError("Language model retries exhausted.")
 
     def _guard(self, call: ToolCall, state: TurnState) -> ToolResult[Any] | None:
-        if call.name != "place_order":
+        if call.name == PREVIEW and state.ready_to_place and state.cart_version == 0:
+            return failure(
+                "ALREADY_CONFIRMED",
+                "The user already saw this preview and confirmed it. Nothing changed since, so "
+                f"call place_order with confirmation_id {state.pending_in}.",
+            )
+        if call.name != PLACE:
             return None
         if state.previewed is not None:
             return failure(
@@ -357,6 +376,8 @@ class GenieAgent:
             )
         payload = result.model_dump(mode="json")
         await emit("tool_result", {"id": call.id, "name": call.name, **payload})
+        if call.name == PLACE and not result.ok:
+            state.ready_to_place = False
         if result.ok and spec is not None:
             if spec.name == DELIVERY_NOTE:
                 text = payload["data"]["delivery_instructions"]
@@ -468,7 +489,7 @@ class GenieAgent:
         )
         try:
             async with asyncio.timeout(self.settings.agent_turn_timeout_seconds):
-                context = await self._context(memory, language)
+                context = await self._context(memory, state, language)
                 messages = [*memory.messages, LLMMessage(role="user", text=text)]
                 await self._loop(
                     state, messages, context, user_id=user_id, request_id=request_id, emit=emit

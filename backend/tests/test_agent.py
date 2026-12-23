@@ -356,7 +356,7 @@ async def test_dynamic_context_has_time_weather_and_favourites(
 
 def _pending(context: str) -> str:
     line = next(item for item in context.splitlines() if "Pending confirmation_id" in item)
-    return line.rsplit(": ", 1)[1]
+    return line.split("user confirmation: ", 1)[1].split()[0]
 
 
 async def test_weather_failure_falls_back_to_unavailable(
