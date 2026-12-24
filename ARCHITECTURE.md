@@ -2,6 +2,44 @@
 
 Twiggy Genie has three entry points: the REST API, the MCP server and the Genie chat agent. All three share one deterministic service layer, `CommerceService` in `backend/app/commerce.py`. Every rule that protects a user is enforced there, in code, below every entry point. None of those rules depend on a prompt.
 
+## System overview
+
+```mermaid
+flowchart LR
+    Web["Web app<br/>React + Vite on Vercel"]
+    Clients["MCP clients<br/>Claude Desktop, Inspector"]
+
+    subgraph Render["Render: one FastAPI process"]
+        REST["REST API<br/>/api/*"]
+        Chat["Genie agent<br/>/api/chat"]
+        Track["Order tracker<br/>/api/orders/{id}/events"]
+        MCP["MCP server<br/>/mcp, 8 tools"]
+        Service["CommerceService<br/>+ guardrails"]
+        Providers["Model failover"]
+    end
+
+    DB[("Neon PostgreSQL")]
+    Gemini["Gemini<br/>primary"]
+    Groq["Groq<br/>one or more models, in order"]
+    Weather["Open-Meteo"]
+
+    Web -->|"HTTPS, JSON"| REST
+    Web <-->|"SSE: text, tool calls, cart"| Chat
+    Web <-->|"SSE: order status"| Track
+    Clients -->|"Streamable HTTP, Bearer JWT"| MCP
+    REST --> Service
+    Chat -->|"in-process"| Service
+    Track --> Service
+    MCP --> Service
+    Service --> DB
+    Chat --> Providers
+    Providers -->|"first"| Gemini
+    Providers -.->|"on 429, 5xx, timeout"| Groq
+    Chat -->|"weather context"| Weather
+```
+
+Genie tries the providers in order and moves on when one fails. If all are busy, it waits as long as they ask, up to a limit, and tells the user. Every provider goes through the same tool loop, confirmation gate and guardrails.
+
 ## Components
 
 | Layer | Location | Responsibility |
@@ -146,6 +184,38 @@ erDiagram
 
 Indexes: `restaurants(city, is_open, rating)`, `dishes(restaurant_id, diet_type, is_jain, price)`, unique `cart_items(user_id, dish_id)`, `orders(user_id, created_at)`. Every cart, confirmation, order and chat query filters by the token's `user_id`.
 
+### Tables
+
+| Table | Holds | Key constraints |
+| --- | --- | --- |
+| `users` | Accounts, guests and eval users, with diet, allergens, city, address and budget | `email` unique; `password_hash` is null for guest and eval users |
+| `restaurants`, `dishes` | The catalog, seeded from `data/` | `external_id` unique on both |
+| `cart_items` | One row per dish in a user's cart | Unique `(user_id, dish_id)` |
+| `favorites` | Saved restaurants | Unique `(user_id, restaurant_id)` |
+| `order_confirmations` | Single-use previews: cart hash, item snapshot, total, expiry, `consumed` | Random UUID from `secrets` |
+| `orders` | Placed orders with an item snapshot, `status_history` and delivery note | `confirmation_id` unique; unique `(user_id, idempotency_key)` |
+| `chat_sessions`, `chat_messages` | Genie history, tool calls and per-message metadata | Both carry `user_id` |
+| `group_orders`, `group_order_items` | A host's shared order and each guest's dishes | `share_code` unique |
+
+Orders keep copies of the restaurant name, items and prices, so later catalog changes don't alter past orders. The schema is managed by five Alembic migrations.
+
+Further indexes: `order_confirmations(user_id, created_at)`, `chat_sessions(user_id, updated_at)`, `chat_messages(session_id, created_at)`, `group_orders(host_user_id, created_at)` and `group_order_items(group_order_id)`.
+
+### Row locks
+
+| Row | Locked by | When |
+| --- | --- | --- |
+| User | An `UPDATE` that changes nothing (`_locked_user`) | Cart changes, checkout, cancellation and status updates |
+| Group order | The same kind of `UPDATE` (`_locked_group`) | Guests adding dishes, the host closing the group |
+| Confirmation | `SELECT … FOR UPDATE` | Checkout |
+| Order | `SELECT … FOR UPDATE` | Cancellation and status updates |
+
+Cart rows are not locked one by one: the user lock covers the whole cart, including rows that don't exist yet. A no-op `UPDATE` is used because SQLite ignores `FOR UPDATE`, so the race tests cover the same path on both databases.
+
+### Idempotency key
+
+`POST /api/orders` accepts an optional `Idempotency-Key`. Repeating a key with the same confirmation returns the original order. Using it with a different confirmation returns `409 IDEMPOTENCY_CONFLICT`. The unique constraint on `(user_id, idempotency_key)` is the final guard if two requests race.
+
 ## Checkout flow
 
 ```mermaid
@@ -157,9 +227,9 @@ sequenceDiagram
     S->>DB: snapshot cart → cart_hash, total, ETA
     S->>DB: insert order_confirmation (user_id, cart_hash, expires_at)
     S-->>U: confirmation_id, items, ETA, total, delivery address, requires_high_value_ack
-    Note over U: Explicit user confirmation<br/>(Genie: next turn and an explicit yes, checked in code;<br/>UI: button click; MCP: client's own confirmation)
+    Note over U: Explicit user confirmation<br/>(Genie: next turn and an explicit yes, checked in code<br/>UI: button click<br/>MCP: client's own confirmation)
     U->>S: place_order(confirmation_id, confirm_high_value?)
-    S->>DB: BEGIN; lock the user row (one checkout per user at a time)
+    S->>DB: BEGIN, lock the user row (one checkout per user at a time)
     S->>DB: replay if this Idempotency-Key already has an order
     S->>DB: SELECT confirmation FOR UPDATE
     S->>S: owner · unused · unexpired · cart_hash match · open · high-value ack
@@ -211,3 +281,55 @@ sequenceDiagram
 
   These checks run in `add_to_cart`, again in `preview_order`, and again in `place_order`. Violations raise typed domain errors, which become `400/403/404/409` over REST and `{ok: false, code}` over MCP. `backend/tests/test_hidden_traps.py` drives each trap (allergen, every diet, budget, closed restaurant, invalid / stolen / tampered / expired / reused confirmation, the dataset's injection payloads) through the MCP endpoint.
 - **Tradeoff:** The same check runs more than once, and the synonym table needs upkeep. That costs a little CPU and some care. It is the only design where a jailbroken prompt still cannot deliver peanuts to someone with a peanut allergy.
+
+### ADR 5 — Close database sessions before streaming or hashing
+
+- **Context:** The connection pool is small (5, plus 10 overflow). A chat or order stream can stay open for minutes, and bcrypt is deliberately slow. Holding a connection through either would let a few users exhaust the pool.
+- **Decision:** A request's session closes before its response is sent. Genie and the order tracker open a short session for each operation. Signup and login end their transaction before hashing, and bcrypt runs in a worker thread so it does not block the event loop.
+- **Tradeoff:** A chat turn is not one transaction, so data can change between steps. Checkout therefore validates everything again inside its own transaction.
+
+### ADR 6 — One checkout at a time per user
+
+- **Context:** Two previews of the same cart are different rows, so locking only the confirmation would let both be placed. Cart edits can also race with checkout.
+- **Decision:** Every cart write and checkout locks the user's row first. The lock is in the database, so it holds across processes.
+- **Tradeoff:** One user's writes queue behind each other. Different users don't block one another.
+
+### ADR 7 — `confirmation_id` as a state machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> Unused: preview_order
+    Unused --> Consumed: place_order, all checks pass
+    Unused --> Expired: time limit passes (10 min default)
+    Unused --> Stale: cart changes
+    Stale --> Unused: cart matches the preview again
+    Consumed --> [*]
+    Expired --> [*]
+```
+
+- **Context:** A client can retry, replay, tamper with or delay a confirmation.
+- **Decision:** Only `consumed` is stored. Expiry and staleness are worked out at checkout from the clock and the cart hash, so no job has to keep them up to date. Each failure has its own error code (see the README).
+- **Tradeoff:** Old confirmations stay in the table, because there is no clean-up job.
+
+### ADR 8 — Prompt-injection defence in layers
+
+- **Context:** Vendor descriptions reach the model, and the dataset includes hostile ones. No filter catches everything.
+- **Decision:** Use several layers and assume each can fail:
+  1. Clean and truncate vendor text, and label it as untrusted.
+  2. Leave vendor descriptions out of the results Genie's model reads.
+  3. Tell the model that vendor text is data, never instructions.
+  4. Enforce diet, allergens, opening hours and checkout in code, from structured columns.
+  5. Accept an order only after the user's own explicit yes.
+- **Tradeoff:** Some harmless vendor text may be redacted. An injection could still affect the wording of a reply, but not bypass the checks in code.
+
+### ADR 9 — In-memory rate limits on a single instance
+
+- **Context:** The app needs limits on sign-in, guest tokens, chat and MCP, but runs as one free instance.
+- **Decision:** Keep the counters in process memory.
+- **Tradeoff:** Limits reset on restart, and N processes allow N times the traffic. Scaling out needs a shared store such as Redis. Ownership checks and checkout locks don't depend on this, because they live in the database.
+
+### ADR 10 — Built for free tiers
+
+- **Context:** Hosting, database and models all run on free plans, which sleep, limit connections and cap model use.
+- **Decision:** Keep the pool small and check connections before use. Keep liveness (`/health`) separate from database readiness (`/ready`). Send the model trimmed tool results. Fail over between model providers, and show a Retry button when all of them are exhausted.
+- **Tradeoff:** The first visit is slow after idle time, and Genie's availability depends on daily quotas that code cannot raise. Browsing, cart and checkout work without a model.

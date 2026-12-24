@@ -20,6 +20,18 @@ Open the [web app](https://twiggy-genie-nu.vercel.app), pick a city, diet and al
 - **Order with friends.** With a dish in your cart, open **Group order** and share the link. Friends add dishes without signing up, and the bill shows what each person owes.
 - **Watch it arrive.** Place the order and follow the live tracker from the kitchen to your door.
 
+## Reviewer sign-in
+
+There is no seeded demo account and no shared password. You don't need one:
+
+| Way in | How | What you get |
+| --- | --- | --- |
+| **Guest (quickest)** | Open the [web app](https://twiggy-genie-nu.vercel.app), pick a city, diet and allergies, choose **Continue as guest** | A new private user with every feature, including Genie, group orders and tracking. No email or password. |
+| **Account** | Choose **Sign up** and enter any email in a valid format and a password of 8 or more characters | The same, and you can sign in again later. No verification email is sent, so a made-up address works. |
+| **API or MCP** | `POST /api/eval/token` ([example below](#quick-start-eval-token)) | A JWT for REST and `/mcp`. Each call creates a new isolated user. |
+
+Guest sessions and tokens last 2 hours by default. A guest can't sign back in after signing out or closing the tab, so sign up if you want to keep the order history.
+
 ## Architecture
 
 ```mermaid
@@ -98,6 +110,8 @@ On Windows, use `.venv/Scripts/` in place of `.venv/bin/`. Shell variables overr
 
 The checkout race tests always run on SQLite. Set `TEST_POSTGRES_URL` to a disposable database to run them on Postgres too, as CI does.
 
+Every setting, with its default or a placeholder, is in [`backend/.env.example`](backend/.env.example); the web app's only setting is in [`frontend/.env.example`](frontend/.env.example). Real `.env` files are git-ignored.
+
 ## Engineering Decisions & Trade-offs
 
 **Guardrails in code, not only in the prompt.** Diet, allergens, opening hours and cart conflicts are checked when a dish is added, at preview and again when the order is placed. A prompt can be argued with; a raised `DIET_VIOLATION` cannot. The cost is repeated checks and an allergen synonym table to maintain.
@@ -173,6 +187,34 @@ An earlier run the same day passed 34/40. Three intents changed:
 The cost is more context: average prompt tokens per turn rose from 12,598 to 15,399, and tool calls per intent from 2.85 to 3.25. Each figure is a single run, and model output varies between runs.
 
 To estimate cost, set `EVAL_INPUT_PRICE_PER_MTOK` and `EVAL_OUTPUT_PRICE_PER_MTOK`. If there is no intents file, the script says so and exits with code 0.
+
+### Feature status
+
+**Working** means it is built and covered by automated tests. **Partial** means it works with a limit you may run into.
+
+| Feature | Status | Known limits |
+| --- | --- | --- |
+| Browse, search, menus, cart | Working | The catalog is the supplied dataset: 120 restaurants, 3,000 dishes, 8 cuisines. Some city and dish pairs don't exist (no biryani in Delhi or Pune). |
+| Diet, allergen, opening-hours and over-₹2,000 checks | Working | Allergens come from the dataset's fields and a synonym list, so a mislabelled dish with a harmless name would pass. |
+| Preview, confirmation and checkout | Working | Payment is simulated. Nothing is charged. |
+| Order tracking and cancellation | Working | Delivery progress is simulated from timestamps. |
+| MCP server (8 tools) | Working | Rate limited per user and per IP. |
+| Genie chat | Partial | The code works, but free model quotas decide whether it can answer (next table). |
+| Whole app from chat | Partial | Covered by automated tests with a scripted model. The newest tools (profile, group orders, app settings) have not had a full eval with a real model. |
+| Group orders, split bill, favorites, reorder, combos, swaps | Working | Split-bill QR codes are for testing only. |
+| Hinglish, dark mode | Working | |
+| Voice input, read aloud | Partial | Depend on the browser and its installed voices. The buttons are hidden where unsupported. |
+| Rate limits | Partial | Kept in memory per process: they reset on restart and multiply with more workers. |
+
+| Limit | Effect |
+| --- | --- |
+| Gemini free tier, 500 requests a day for the model used | One Genie message uses several requests, so this can run out in a day of heavy testing. |
+| Groq free tier, 8,000 tokens a minute and 100 requests a day per model | One Genie step uses 4,000–6,500 tokens. A multi-step message can pause for up to a minute, or fail with a Retry button. |
+| Render free instance | Sleeps when idle; the first request can take up to a minute. |
+
+The Gemini and Groq figures are what the providers returned for this project's keys on 2026-12-24.
+
+**The 37/40 result.** It used the real Gemini model against a local API, not the deployed site. It also predates later changes, including the strict-diet prompt rules, the extra Genie tools and the new failover, and has not been repeated since. Treat it as a result for that version.
 
 ### A real failure and its fix
 
@@ -350,6 +392,33 @@ These controls reduce risk; they do not make the app invulnerable, and it has no
 - **Tool trace.** Every tool call shows its arguments, result code and duration, along with the model's own token counts, split into in and out for the last turn and the whole chat.
 - **Idempotent checkout.** The confirm button sends an `Idempotency-Key`, so a retry never double-charges.
 - **Prompt-injection hardening.** All 8 injected descriptions in `data/restaurants.json` are redacted (`[removed]`) and flagged with `vendor_text_redacted`; vendor names are neutralized too, and the agent sees vendor values only as quoted data.
+
+## AI usage log
+
+AI tools were used heavily in this project. Commit messages don't carry AI attribution, so this section is the record.
+
+| Tool | Used for |
+| --- | --- |
+| **Claude Code** (Anthropic, Claude Opus models) | Writing and refactoring most of the backend, frontend, eval harness, tests and docs, from written requirements and [`CLAUDE.md`](CLAUDE.md); debugging; reviewing security and accessibility |
+| **Gemini**, with **Groq**-hosted models as backup | Running inside the product as Genie's language model. They did not write the code. |
+
+The author set the requirements, limits and priorities, tried the app and reported problems, and decided what shipped.
+
+**How the output was checked**
+
+- **Automated tests.** On 2026-12-24, 437 backend tests passed (8 that need Postgres are skipped locally and run in CI) along with 156 frontend tests. CI also runs linting, type checks, a dependency audit and the build on every push.
+- **Evals.** All 40 dataset intents were played through the real model, with separate direct attacks on the guardrails. Failures are published above.
+- **Real services and browsers.** Chrome and Edge were used to check layouts, themes and speech. The model failover was replayed against the live Groq API.
+- **MCP contract.** The 8 tool schemas were compared byte for byte across recent versions, and against the live server.
+
+**What the checks caught**
+
+- Genie added a regular chicken biryani when asked for a halal one. The prompt now forbids substitutes for a strict diet.
+- The time filter hid dishes that would have arrived in time. An eval failure exposed it.
+- Genie reported an outage when it had really hit Groq's per-minute token limit. Replaying the message against the real API showed the cause.
+- Some Windows voices stopped partway through a sentence. Only a test in a real browser showed it.
+
+AI-written tests can share the blind spots of AI-written code, and there has been no independent review or penetration test.
 
 ## Repository layout
 
