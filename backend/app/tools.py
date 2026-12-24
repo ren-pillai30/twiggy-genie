@@ -179,7 +179,9 @@ AGENT_EXTRA_TOOLS: tuple[ToolSpec, ...] = (
     ),
     ToolSpec(
         "clear_cart",
-        "Remove every item from the cart.",
+        "Remove every item from the cart. Only for a message that wants an empty cart and nothing "
+        "else. If it also asks for food, search first, add the match with replace_cart=true, then "
+        "remove any old dishes left with update_cart_item.",
         EmptyInput,
         CartView,
         _clear,

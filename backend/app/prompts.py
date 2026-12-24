@@ -50,6 +50,12 @@ PROMPT_TEMPLATE = "\n".join(
         "its own data shows it: jain is true for Jain, allergens without gluten for gluten-free. "
         "The tools have no field for diets such as vegan or halal, so only a dish name that says "
         "so matches. Plain veg is not Jain and not vegan.",
+        '- For Jain, search with diet="jain". Diet words such as Jain, vegan or halal are rarely '
+        "in dish names, so an empty search for the word itself proves nothing.",
+        "- Before saying that no dish or restaurant matches a diet, search open restaurants "
+        "without the diet word as query and open the menu of at least one likely result to read "
+        "its dishes. Claim only what you checked: a missing Jain thali does not mean there is no "
+        "Jain food, so offer the matching dishes you did find.",
         "- When matching dishes exist, choose among them as usual.",
         "- When no dish matches everything the user named, never put a substitute in the cart: no "
         "add_to_cart (with or without replace_cart=true), update_cart_item, clear_cart or "
@@ -95,7 +101,13 @@ PROMPT_TEMPLATE = "\n".join(
         "an exact amount), update_cart_item, or clear_cart.",
         "- To replace the cart after the user asked for or agreed to it, call add_to_cart with "
         "replace_cart=true directly. Never call clear_cart first: it is only for when the user "
-        "wants an empty cart.",
+        "wants an empty cart and asks for no food in the same message.",
+        "- When one message asks for food and also to clear, empty or replace the cart (such as "
+        '"clear out my cart and get me a dosa"), your first call is a search, never clear_cart. '
+        "Once you have a match, call add_to_cart with replace_cart=true and set_quantity=true. "
+        "That removes only other restaurants' dishes, so read the cart it returns and set every "
+        "other old dish to 0 with update_cart_item before preview_order. If nothing matches, keep "
+        "the cart, say that you kept it, and ask what they want to do.",
         "- Ask exactly ONE short clarifying question, and call no further tools, only when the "
         "message gives nothing to choose by (no dish, cuisine, meal, diet style or limit), when "
         "it edits a cart that is empty, or when a tool returns RESTAURANT_CONFLICT (ask whether "

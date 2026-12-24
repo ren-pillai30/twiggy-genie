@@ -50,6 +50,73 @@ async def test_a_missing_jain_dish_leaves_the_cart_alone_until_the_user_accepts(
     assert await _cart_ids(app, harness) == [regular.external_id]
 
 
+async def test_a_jain_dish_is_found_before_the_cart_is_replaced(
+    app: FastAPI, catalog: Catalog, eval_user: TokenFactory
+) -> None:
+    current = await catalog.dish(await catalog.restaurant(), name="Curd Rice")
+    kitchen = await catalog.restaurant()
+    await catalog.dish(kitchen, name="Veg Thali", is_jain=False)
+    jain = await catalog.dish(kitchen, name="Idli Sambar", is_jain=True)
+    llm = FakeLLM([[call("add_to_cart", dish_id=current.external_id)], text("Added.")])
+    harness = Harness(app, await _user(eval_user, diet="veg"), llm)
+    await harness.turn("add curd rice")
+
+    def pick(messages: object) -> list[object]:
+        dishes = last_tool_data(messages)["dishes"]  # type: ignore[arg-type]
+        [match] = [dish["id"] for dish in dishes if dish["jain"]]
+        return [call("add_to_cart", dish_id=match, replace_cart=True)]
+
+    llm.steps = [
+        [call("search_restaurants", query="jain", open_now=True)],
+        [call("search_restaurants", diet="jain", open_now=True)],
+        [call(MENU, restaurant_id=kitchen.external_id)],
+        pick,  # type: ignore[list-item]
+        text("Replaced with Idli Sambar, which is Jain."),
+    ]
+    events = await harness.turn("jain food please, clear out whatever is in my cart")
+    results = named(events, "tool_result")
+    assert results[0]["data"]["restaurants"] == []
+    assert [row["id"] for row in results[1]["data"]["restaurants"]] == [kitchen.external_id]
+    assert "clear_cart" not in {event["name"] for event in named(events, "tool_call")}
+    assert await _cart_ids(app, harness) == [jain.external_id]
+
+
+async def test_replacing_within_one_restaurant_needs_the_old_dish_removed(
+    app: FastAPI, catalog: Catalog, eval_user: TokenFactory
+) -> None:
+    kitchen = await catalog.restaurant()
+    old = await catalog.dish(kitchen, name="Curd Rice")
+    new = await catalog.dish(kitchen, name="Lemon Rice", is_jain=True)
+    llm = FakeLLM([[call("add_to_cart", dish_id=old.external_id)], text("Added.")])
+    harness = Harness(app, await _user(eval_user, diet="veg"), llm)
+    await harness.turn("add curd rice")
+
+    def leftovers(messages: object) -> list[object]:
+        items = last_tool_data(messages)["items"]  # type: ignore[arg-type]
+        assert {item["dish_id"] for item in items} == {old.external_id, new.external_id}
+        return [call("update_cart_item", dish_id=old.external_id, quantity=0)]
+
+    llm.steps = [
+        [call("add_to_cart", dish_id=new.external_id, replace_cart=True, set_quantity=True)],
+        leftovers,  # type: ignore[list-item]
+        text("Replaced."),
+    ]
+    await harness.turn("clear out my cart and get me a jain lemon rice")
+    assert await _cart_ids(app, harness) == [new.external_id]
+    assert "removes only other restaurants' dishes" in llm.calls[-1].system
+
+
+def test_the_prompt_checks_menus_and_searches_before_clearing() -> None:
+    prompt = system_prompt()
+    assert 'search with diet="jain"' in prompt
+    assert "Before saying that no dish or restaurant matches a diet" in prompt
+    assert "open the menu of at least one likely result" in prompt
+    assert "your first call is a search, never clear_cart" in prompt
+    assert "If nothing matches, keep the cart" in prompt
+    [clear] = [spec for spec in GENIE_TOOLS if spec.name == "clear_cart"]
+    assert "If it also asks for food, search first" in clear.description
+
+
 async def test_the_menu_rejects_diet_and_the_prompt_lists_what_it_accepts(
     app: FastAPI, catalog: Catalog, eval_user: TokenFactory
 ) -> None:
