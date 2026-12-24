@@ -25,7 +25,10 @@ from app.genie_tools import (
     PREVIEW,
     brief,
     focus_restaurant,
+    found_dish_ids,
+    is_different_dish,
     llm_payload,
+    named_ids,
     with_delivery_note,
 )
 from app.guardrails import is_explicit_confirmation
@@ -130,6 +133,9 @@ class TurnState:
     clear_held: bool = False
     wants_food: bool = False
     step_failed: bool = False
+    message: str = ""
+    remembered: dict[str, str] = field(default_factory=dict)
+    looked_up: set[str] = field(default_factory=set)
     seen: dict[str, tuple[int, ToolResult[Any]]] = field(default_factory=dict)
     evidence: dict[str, dict[str, Any]] = field(default_factory=dict)
 
@@ -481,6 +487,19 @@ class GenieAgent:
             )
         return None
 
+    @staticmethod
+    def _guard_remembered(call: ToolCall, state: TurnState) -> ToolResult[Any] | None:
+        dish_id = str(call.args.get("dish_id")).strip()
+        name = state.remembered.get(dish_id)
+        if name is None or dish_id in state.looked_up or not is_different_dish(state.message, name):
+            return None
+        return failure(
+            "DISH_NOT_CONFIRMED",
+            f"Nothing was added. That id is {json.dumps(name, ensure_ascii=False)} from an earlier "
+            "message, which may not be the dish the user named now. Call get_menu with query to "
+            "find the dish they named, then add that id.",
+        )
+
     async def _hold_clear(self, state: TurnState) -> ToolResult[Any]:
         state.clear_held = True
         return _cart_kept() if state.wants_food else ToolResult[Any](ok=True, data=_empty_cart())
@@ -542,6 +561,8 @@ class GenieAgent:
     ) -> ToolResult[Any]:
         if spec.name == CLEAR:
             return await self._hold_clear(state)
+        if spec.name == ADD and (unconfirmed := self._guard_remembered(call, state)):
+            return unconfirmed
         if spec.name in LOOKUP_TOOLS:
             state.wants_food = True
         elif (state.clear_held and _replaces_cart(spec)) or _starts_replacement(call, state):
@@ -603,6 +624,8 @@ class GenieAgent:
         if call.name == PLACE and not result.ok:
             state.ready_to_place = False
         if result.ok and spec is not None:
+            if spec.name in LOOKUP_TOOLS:
+                state.looked_up |= found_dish_ids(payload["data"])
             if spec.name == DELIVERY_NOTE:
                 text = payload["data"]["delivery_instructions"]
                 state.note = DeliveryNote(text, self.clock()) if text else None
@@ -774,12 +797,14 @@ class GenieAgent:
             profile_change_in=memory.profile_change,
             note=memory.note,
             language=language,
+            message=text,
             user_confirmed=is_explicit_confirmation(text),
             deadline=self._now() + self.settings.agent_turn_timeout_seconds,
         )
         try:
             async with asyncio.timeout(self.settings.agent_turn_timeout_seconds):
                 context = await self._context(memory, state, language)
+                state.remembered = named_ids(context)
                 earlier = (
                     memory.messages[:-1] if _repeats(memory.messages, text) else memory.messages
                 )

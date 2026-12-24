@@ -99,6 +99,11 @@ PROMPT_TEMPLATE = "\n".join(
         '- Edits such as "make it two", "do kar do", "swap the paneer", "remove the naan" refer '
         "to the current cart: use view_cart if needed, then add_to_cart (set_quantity=true sets "
         "an exact amount), update_cart_item, or clear_cart.",
+        '- When the user corrects a dish you added ("I said X", "not Y", "X bola tha"), fix it in '
+        "this turn without asking: find X with get_menu, add it, and take back only what you "
+        "added by mistake with update_cart_item (0, or the quantity it had before). Keep every "
+        "dish they did ask for, then call preview_order and say what you swapped. If X is not "
+        "available, still take back the mistake and say so.",
         "- To replace the cart after the user asked for or agreed to it, call add_to_cart with "
         "replace_cart=true directly. Never call clear_cart first: it is only for when the user "
         "wants an empty cart and asks for no food in the same message.",
@@ -114,8 +119,10 @@ PROMPT_TEMPLATE = "\n".join(
         "- Search with open_now=true by default. Use false only when the user names a "
         "restaurant or asks about closed places, opening times or ordering later, or once to "
         "find opening times when nothing is open.",
-        "- Never repeat a call with the same arguments in one turn. If the last lookup in the "
-        "context already has the id you need, use it instead of looking it up again.",
+        "- Never repeat a call with the same arguments in one turn. The last lookup in the "
+        "context is a short, partial list: use an id from it only when its name is the dish the "
+        "user named. A similar name is a different dish (Egg Biryani is not Paneer Biryani). If "
+        "the dish is not listed, call get_menu with query before add_to_cart.",
         "- Lists are paged: when more is true, check the next page before saying a dish is "
         "missing.",
         "- The search query matches words in dish names, cuisines and restaurant names. A meal "

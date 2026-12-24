@@ -1,4 +1,5 @@
 import json
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from decimal import Decimal
@@ -49,6 +50,9 @@ CATALOG_TOOLS = frozenset({SEARCH, MENU})
 LOOKUP_TOOLS = CATALOG_TOOLS | {COMBOS, SWAP}
 BRIEF_ITEMS = 5
 MAX_PAGE = 50
+LABEL = re.compile(r'(?P<name>"(?:[^"\\]|\\.)*") \((?:dish_id )?(?P<id>[^\s()]+)\)')
+WORD = re.compile(r"\w+")
+SIZE = re.compile(r"\([^)]*\)")
 
 Payload = dict[str, Any]
 T = TypeVar("T")
@@ -384,6 +388,26 @@ def llm_payload(name: str, result: ToolResult[Any]) -> Payload:
 
 def _label(row: Payload) -> str:
     return f"{json.dumps(sanitize_vendor_label(row['name']), ensure_ascii=False)} ({row['id']})"
+
+
+def named_ids(context: str) -> dict[str, str]:
+    return {match["id"]: json.loads(match["name"]) for match in LABEL.finditer(context)}
+
+
+def _words(name: str) -> set[str]:
+    return {word.removesuffix("s") for word in WORD.findall(SIZE.sub(" ", name.lower()))}
+
+
+def is_different_dish(message: str, dish_name: str) -> bool:
+    asked, dish = _words(message), _words(dish_name)
+    return bool(asked & dish) and not dish <= asked
+
+
+def found_dish_ids(data: Payload) -> set[str]:
+    lines = [line for combo in data.get("combos", []) for line in combo["items"]]
+    if data.get("alternative"):
+        lines.append(data["alternative"])
+    return {row["id"] for row in data.get("dishes", [])} | {line["dish_id"] for line in lines}
 
 
 def _place_label(row: Payload) -> str:
