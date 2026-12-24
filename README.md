@@ -7,8 +7,8 @@ A food-ordering platform you can use by tapping or by chatting. The REST API, an
 | Surface | URL |
 | --- | --- |
 | Web app | https://twiggy-genie-nu.vercel.app |
-| API (OpenAPI docs at `/docs` outside production) | https://twiggy-genie-455l.onrender.com |
-| MCP endpoint | https://twiggy-genie-455l.onrender.com/mcp |
+| API (OpenAPI docs at `/docs` outside production) | `https://twiggy-genie-455l.onrender.com` |
+| MCP endpoint | `https://twiggy-genie-455l.onrender.com/mcp` *(Bearer token required — Streamable HTTP)* |
 | Liveness, readiness | https://twiggy-genie-455l.onrender.com/health, https://twiggy-genie-455l.onrender.com/ready |
 
 ## Demo in 60 Seconds
