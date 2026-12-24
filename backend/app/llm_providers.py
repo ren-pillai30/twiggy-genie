@@ -14,8 +14,8 @@ def build_providers(settings: Settings) -> tuple[Provider, ...]:
     if settings.llm_configured:
         providers.append(GeminiClient(settings))
     if settings.groq_requested:
-        if settings.groq_model:
-            providers.append(GroqClient(settings))
+        if settings.groq_models:
+            providers.extend(GroqClient(settings, model) for model in settings.groq_models)
         else:
             logger.warning("groq_disabled", extra={"error_code": "GROQ_MODEL_MISSING"})
     return tuple(providers)

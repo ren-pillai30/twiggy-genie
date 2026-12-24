@@ -6,6 +6,7 @@ import { useLanguage } from '../i18n/context'
 import { genieReducer, initialGenieState, type ChatEntry, type GenieState } from '../state/genie'
 
 const MAX_MESSAGE_CHARS = 1000
+const REFUSED_STATUSES = new Set([429, 503])
 const STALE_PREVIEW_CODES = new Set([
   'CART_CHANGED',
   'CART_EMPTY',
@@ -105,7 +106,14 @@ export function useGenie(token: string, onToolResult?: (result: ToolResultPayloa
         })
       } catch (error) {
         if (!(error instanceof DOMException && error.name === 'AbortError')) {
-          report(error)
+          const refused = error instanceof ApiError && REFUSED_STATUSES.has(error.status)
+          dispatch({
+            type: 'notice',
+            id: crypto.randomUUID(),
+            text: describe(error, connectionLost.current),
+            tone: 'error',
+            ...(refused ? { retryText: text } : {}),
+          })
         }
       } finally {
         controller.current = null
@@ -113,7 +121,7 @@ export function useGenie(token: string, onToolResult?: (result: ToolResultPayloa
         void refreshCart()
       }
     },
-    [token, language, report, refreshCart],
+    [token, language, refreshCart],
   )
 
   const send = useCallback((message: string) => deliver(message, null), [deliver])

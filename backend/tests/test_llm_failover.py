@@ -1,11 +1,13 @@
 import json
 import uuid
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
 import httpx
 import pytest
 from fastapi import FastAPI
+from google.genai import types
 
 from app.genie_tools import GENIE_TOOLS
 from app.llm import (
@@ -18,7 +20,8 @@ from app.llm import (
     Usage,
     retry_delay,
 )
-from app.llm_groq import GROQ_CHAT_URL, GroqClient
+from app.llm import _contents as gemini_contents
+from app.llm_groq import GROQ_CHAT_URL, GroqClient, chat_messages
 from app.llm_providers import build_providers
 from app.logging_config import JsonFormatter
 from tests.conftest import Catalog, FrozenClock, TokenFactory, make_settings
@@ -92,15 +95,101 @@ async def test_the_first_model_gets_another_chance_when_the_fallback_is_busy(
     assert named(events, "done")[0]["providers"] == ["fake/primary"]
 
 
-@pytest.mark.parametrize(("hint", "least", "most"), [(3.0, 3.0, 3.5), (9000.0, 0.0, 0.5)])
-async def test_a_short_wait_asked_for_by_the_model_is_respected(
-    app: FastAPI, eval_user: TokenFactory, hint: float, least: float, most: float
+async def test_a_per_minute_limit_is_waited_out_and_the_user_is_told(
+    app: FastAPI, eval_user: TokenFactory
 ) -> None:
-    llm = FakeLLM(steps=[LLMError("busy", BUSY, retry_after=hint), text("Namaste!")])
-    harness = Harness(app, await _user(eval_user), llm)
-    assert named(await harness.turn("hi"), "error") == []
+    primary, fallback = _pair(
+        FakeLLM(steps=[LLMError("daily", BUSY, retry_after=9000) for _ in range(9)]),
+        FakeLLM(
+            steps=[
+                [call("search_restaurants", open_now=True)],
+                [call("get_menu", restaurant_id="R1", open_now=True)],
+                LLMError("tokens", BUSY, retry_after=33),
+                text("Try the dosa."),
+            ]
+        ),
+    )
+    harness = Harness(app, await _user(eval_user), primary, fallback)
+    events = await harness.turn("find me lunch")
+    assert [item["code"] for item in named(events, "tool_result")] == [None, "VALIDATION_ERROR"]
+    assert named(events, "error") == []
+    assert [item["text"] for item in named(events, "token")] == ["Try the dosa."]
     [waited] = harness.sleeps
-    assert least < waited <= most
+    assert 33 < waited <= 33.5
+    assert named(events, "waiting") == [{"seconds": 34}]
+
+
+@pytest.mark.parametrize(
+    ("hint", "overrides"), [(9000, {}), (33, {"agent_turn_timeout_seconds": 20.0})]
+)
+async def test_a_wait_that_cannot_fit_ends_the_turn_at_once(
+    app: FastAPI, eval_user: TokenFactory, hint: int, overrides: dict[str, Any]
+) -> None:
+    llm = FakeLLM(steps=[LLMError("busy", BUSY, retry_after=hint) for _ in range(3)])
+    harness = Harness(app, await _user(eval_user), llm, **overrides)
+    [error] = named(await harness.turn("hi"), "error")
+    assert (error["code"], error["retry_after"]) == ("LLM_UNAVAILABLE", hint)
+    assert (len(llm.calls), harness.sleeps) == (1, [])
+
+
+async def test_a_rejected_request_is_not_logged_as_an_outage(
+    app: FastAPI, eval_user: TokenFactory, caplog: pytest.LogCaptureFixture
+) -> None:
+    primary, fallback = _pair(
+        FakeLLM(steps=[LLMError("bad", 400, provider_error="INVALID_ARGUMENT")]),
+        FakeLLM(steps=[LLMError("busy", BUSY, provider_error="says hi to asha") for _ in "123"]),
+    )
+    await Harness(app, await _user(eval_user), primary, fallback).turn("hi")
+    logs = [r for r in caplog.records if r.name == "twiggy.agent"]
+    first, last = (json.loads(JsonFormatter().format(logs[i])) for i in (0, -1))
+    assert (first["level"], first["error_code"], first["provider_error"]) == (
+        "ERROR",
+        "LLM_REQUEST_REJECTED",
+        "INVALID_ARGUMENT",
+    )
+    assert (last["message"], last["error_code"]) == ("llm_unavailable", "LLM_REQUEST_REJECTED")
+    assert "asha" not in caplog.text + json.dumps(last)
+
+
+def _after_validation_error(raw: Any = None) -> list[LLMMessage]:
+    bad = ToolCall(id="c1", name="get_menu", args={"restaurant_id": "R1", "open_now": True})
+    bad = replace(bad, raw=raw)
+    failed = {"ok": False, "code": "VALIDATION_ERROR", "message": "open_now is not permitted"}
+    return [
+        LLMMessage("user", "lunch?"),
+        LLMMessage("assistant", tool_calls=[bad]),
+        LLMMessage("tool", tool_call=bad, tool_result=failed),
+    ]
+
+
+def test_gemini_gets_its_own_failed_call_back_with_its_signature() -> None:
+    raw = types.Part(
+        function_call=types.FunctionCall(id="c1", name="get_menu", args={"restaurant_id": "R1"}),
+        thought_signature=b"signed",
+    )
+    user, asked, answer = gemini_contents(_after_validation_error(raw), "turn context")
+    assert [part.text for part in user.parts or []] == ["lunch?", "turn context"]
+    assert asked.parts == [raw]
+    [part] = answer.parts or []
+    assert part.function_response is not None
+    assert (part.function_response.id, part.function_response.name) == ("c1", "get_menu")
+    assert (part.function_response.response or {})["code"] == "VALIDATION_ERROR"
+
+
+def test_gemini_reads_another_models_calls_as_text() -> None:
+    user, answer = gemini_contents(_after_validation_error(), "turn context")
+    assert [part.text for part in user.parts or []] == ["lunch?", "turn context"]
+    assert answer.role == "user"
+    [part] = answer.parts or []
+    assert part.function_response is None
+    assert "VALIDATION_ERROR" in (part.text or "")
+    assert "get_menu" in (part.text or "")
+
+
+def test_groq_gets_a_failed_call_back_as_a_matching_tool_message() -> None:
+    _, _, asked, answer = chat_messages("rules", "turn context", _after_validation_error())
+    assert asked["tool_calls"][0]["id"] == answer["tool_call_id"] == "c1"
+    assert json.loads(answer["content"])["code"] == "VALIDATION_ERROR"
 
 
 def test_retry_hints_are_read_from_gemini_errors() -> None:
@@ -254,11 +343,15 @@ def test_groq_is_off_unless_its_key_is_set(caplog: pytest.LogCaptureFixture) -> 
     assert "groq_disabled" in caplog.text
     both = build_providers(make_settings(**gemini, groq_api_key="g", groq_model="q"))
     assert [p.label for p in both] == ["gemini/m", "groq/q"]
+    several = build_providers(make_settings(groq_api_key="g", groq_model="q, r,,q"))
+    assert [p.label for p in several] == ["groq/q", "groq/r"]
 
 
 def _groq(handler: Any) -> GroqClient:
-    settings = make_settings(groq_api_key="groq-test-key", groq_model="test-model")
-    return GroqClient(settings, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    settings = make_settings(groq_api_key="groq-test-key")
+    return GroqClient(
+        settings, "test-model", httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    )
 
 
 def _sse(*chunks: dict[str, Any]) -> httpx.Response:

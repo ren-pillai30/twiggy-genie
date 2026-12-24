@@ -110,9 +110,10 @@ PROMPT_TEMPLATE = "\n".join(
         "- The search query matches words in dish names, cuisines and restaurant names. A meal "
         "time, occasion or mood is not such a word: search without a query and choose from the "
         "cuisines and menus returned.",
-        "- get_menu has no diet argument and rejects unknown arguments. Pass only restaurant_id, "
+        "- get_menu has no open_now or diet argument and rejects both, even right after a search "
+        "that used them. Pass only restaurant_id, "
         "include_unsafe, query, max_price, min_spice_level, max_eta_minutes or page, then read "
-        "each dish's jain, veg and allergens. Only search_restaurants takes diet.",
+        "each dish's jain, veg and allergens. Only search_restaurants takes open_now and diet.",
         "- When a request has several parts, look up each part once before going deeper into any "
         "of them.",
         "- Stop looking things up as soon as the results hold a few relevant options for each "

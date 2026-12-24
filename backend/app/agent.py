@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import math
 import random
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
@@ -52,6 +53,8 @@ NOTE_KEY = "delivery_note"
 PENDING_KEY = "pending_confirmation_id"
 PROFILE_KEY = "pending_profile_change"
 FAILED_KEY = "failed"
+UNAVAILABLE_CODE = "LLM_UNAVAILABLE"
+REJECTED_CODE = "LLM_REQUEST_REJECTED"
 TIMEOUT_REPLY = "Sorry, that took too long. Please try again."
 UNAVAILABLE_REPLY = "Sorry, I can't reach the assistant right now. Please try again shortly."
 
@@ -100,6 +103,8 @@ class TurnState:
     placed: bool = False
     text: str = ""
     failed: bool = False
+    rejected: bool = False
+    deadline: float = math.inf
     prompt_tokens: int = 0
     output_tokens: int = 0
     provider_index: int = 0
@@ -283,14 +288,20 @@ class GenieAgent:
                         provider, context, messages, tools, emit, state, impatient=len(live) > 1
                     )
                 except LLMError as exc:
-                    if not exc.retryable or (exc.timed_out and len(live) > 1):
+                    too_long = (exc.retry_after or 0) > self.settings.llm_retry_after_max_seconds
+                    if not exc.retryable or too_long or (exc.timed_out and len(live) > 1):
                         live.remove(index)
                     if exc.retry_after is not None:
                         hints.append(exc.retry_after)
+                    state.rejected = state.rejected or exc.rejected
                     failover = not exc.partial_reply and position + 1 < len(order)
-                    logger.warning(
+                    logger.log(
+                        logging.ERROR if exc.rejected else logging.WARNING,
                         "llm_call_failed",
                         extra={
+                            "error_code": REJECTED_CODE if exc.rejected else UNAVAILABLE_CODE,
+                            "provider_error": exc.provider_error,
+                            "retry_after": exc.retry_after,
                             "provider": provider.label,
                             "status_code": exc.status,
                             "exception_class": exc.reason,
@@ -300,9 +311,14 @@ class GenieAgent:
                     )
                     if failover:
                         continue
-                    if exc.partial_reply or attempt == rounds or not live:
+                    delay = self._delay(attempt - 1, hints)
+                    hopeless = attempt == rounds or not live
+                    if exc.partial_reply or hopeless or self._now() + delay > state.deadline:
+                        exc.retry_after = min(hints, default=None)
                         raise
-                    await self.sleep(self._delay(attempt - 1, hints))
+                    if hints:
+                        await emit("waiting", {"seconds": math.ceil(delay)})
+                    await self.sleep(delay)
                 else:
                     state.provider_index = index
                     if provider.label not in state.served_by:
@@ -316,8 +332,12 @@ class GenieAgent:
             self.settings.llm_backoff_max_seconds,
         )
         backoff = _jitter.uniform(ceiling / 2, ceiling)
-        hint = min(hints, default=0.0)
-        return hint + backoff if hint <= self.settings.llm_retry_after_max_seconds else backoff
+        limit = self.settings.llm_retry_after_max_seconds
+        return min((hint for hint in hints if hint <= limit), default=0.0) + backoff
+
+    @staticmethod
+    def _now() -> float:
+        return asyncio.get_running_loop().time()
 
     async def _attempt(
         self,
@@ -545,11 +565,24 @@ class GenieAgent:
         async with self.factory() as service:
             await service.append_chat_messages(session_id, [user, *state.records, assistant])
 
-    async def _fail(self, state: TurnState, code: str, message: str, emit: Emit) -> None:
+    async def _fail(
+        self,
+        state: TurnState,
+        code: str,
+        message: str,
+        emit: Emit,
+        retry_after: float | None = None,
+    ) -> None:
         state.failed = True
         state.text = state.text or message
         await emit(
-            "error", {"code": code, "message": message, "retryable": state.cart_version == 0}
+            "error",
+            {
+                "code": code,
+                "message": message,
+                "retryable": state.cart_version == 0,
+                "retry_after": None if retry_after is None else math.ceil(retry_after),
+            },
         )
 
     async def run_turn(
@@ -582,6 +615,7 @@ class GenieAgent:
             note=memory.note,
             language=language,
             user_confirmed=is_explicit_confirmation(text),
+            deadline=self._now() + self.settings.agent_turn_timeout_seconds,
         )
         try:
             async with asyncio.timeout(self.settings.agent_turn_timeout_seconds):
@@ -599,12 +633,15 @@ class GenieAgent:
             logger.error(
                 "llm_unavailable",
                 extra={
-                    "error_code": "LLM_UNAVAILABLE",
+                    "error_code": REJECTED_CODE if state.rejected else UNAVAILABLE_CODE,
+                    "provider_error": exc.provider_error,
                     "status_code": exc.status,
                     "exception_class": exc.reason,
                 },
             )
-            await self._fail(state, "LLM_UNAVAILABLE", UNAVAILABLE_REPLY, emit)
+            await self._fail(
+                state, UNAVAILABLE_CODE, UNAVAILABLE_REPLY, emit, retry_after=exc.retry_after
+            )
         await self._persist(session_id, text, state)
         await emit(
             "done",

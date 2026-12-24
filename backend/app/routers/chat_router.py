@@ -43,7 +43,7 @@ async def _in_slot(
         with slot(scope, str(user_id), maximum):
             await work()
     except RateLimited as exc:
-        await emit("error", {"code": exc.code, "message": exc.message})
+        await emit("error", {"code": exc.code, "message": exc.message, "retryable": True})
         await emit("done", {})
 
 

@@ -253,6 +253,13 @@ export interface TokenUsage {
   output_tokens: number
 }
 
+export interface ChatFailure {
+  code: string
+  message: string
+  retryable?: boolean
+  retry_after?: number | null
+}
+
 export type ChatEvent =
   | { type: 'session'; data: { session_id: string } }
   | { type: 'tool_call'; data: { id: string; name: string; args: Record<string, unknown> } }
@@ -260,7 +267,8 @@ export type ChatEvent =
   | { type: 'token'; data: { text: string } }
   | { type: 'cart_updated'; data: { cart: CartView } }
   | { type: 'order_placed'; data: { order: OrderOut } }
-  | { type: 'error'; data: { code: string; message: string; retryable?: boolean } }
+  | { type: 'error'; data: ChatFailure }
+  | { type: 'waiting'; data: { seconds: number } }
   | {
       type: 'done'
       data: {

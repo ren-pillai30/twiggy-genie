@@ -102,6 +102,8 @@ const en = {
   readAloud: 'Read reply aloud',
   stopReading: 'Stop reading',
   genieThinking: 'Genie is thinking…',
+  genieBusy: 'Genie is busy. Still working on it, back in about',
+  limitReached: 'The AI usage limit is reached. Free again in about',
   genieSteps: {
     search_restaurants: 'Searching restaurants…',
     get_menu: 'Reading the menu…',
@@ -386,6 +388,8 @@ const hinglish: Strings = {
   readAloud: 'Jawab padhkar sunao',
   stopReading: 'Padhna band karo',
   genieThinking: 'Genie soch raha hai…',
+  genieBusy: 'Genie abhi busy hai. Aapke message par kaam jaari hai, lagbhag',
+  limitReached: 'AI ki usage limit khatam ho gayi. Dobara chalne mein lagbhag',
   genieSteps: {
     search_restaurants: 'Restaurants dhundh raha hai…',
     get_menu: 'Menu dekh raha hai…',

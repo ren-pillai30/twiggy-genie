@@ -102,10 +102,10 @@ class Settings(BaseSettings):
     llm_backoff_base_seconds: float = Field(default=0.5, ge=0, le=10)
     llm_backoff_max_seconds: float = Field(default=4, ge=0, le=30)
     llm_failover_timeout_seconds: float = Field(default=10, gt=0, le=60)
-    llm_retry_after_max_seconds: float = Field(default=8, ge=0, le=20)
+    llm_retry_after_max_seconds: float = Field(default=60, ge=0, le=60)
     groq_api_key: SecretStr | None = None
     groq_model: str | None = None
-    agent_turn_timeout_seconds: float = Field(default=60, gt=0, le=300)
+    agent_turn_timeout_seconds: float = Field(default=180, gt=0, le=300)
     agent_max_tool_calls: int = Field(default=8, ge=1, le=8)
     agent_max_message_chars: int = Field(default=1000, ge=1, le=1000)
     agent_search_page_size: int = Field(default=8, ge=1, le=50)
@@ -179,6 +179,11 @@ class Settings(BaseSettings):
     @property
     def llm_configured(self) -> bool:
         return bool(self.llm_api_key and self.llm_api_key.get_secret_value() and self.llm_model)
+
+    @property
+    def groq_models(self) -> tuple[str, ...]:
+        names = (name.strip() for name in (self.groq_model or "").split(","))
+        return tuple(dict.fromkeys(name for name in names if name))
 
     @property
     def groq_requested(self) -> bool:

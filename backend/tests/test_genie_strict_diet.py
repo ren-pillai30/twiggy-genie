@@ -61,6 +61,10 @@ async def test_the_menu_rejects_diet_and_the_prompt_lists_what_it_accepts(
         await Harness(app, await _user(eval_user), llm).turn("jain menu"), "tool_result"
     )
     assert result["code"] == "VALIDATION_ERROR"
-    [rule] = [line for line in system_prompt().splitlines() if "get_menu has no diet" in line]
+    [rule] = [
+        line
+        for line in system_prompt().splitlines()
+        if "get_menu has no open_now or diet argument" in line
+    ]
     assert all(name in rule for name in GenieMenuInput.model_fields)
     assert "diet" not in GenieMenuInput.model_fields

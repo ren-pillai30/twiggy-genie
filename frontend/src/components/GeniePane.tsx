@@ -4,6 +4,7 @@ import { useSpeech } from '../hooks/useSpeech'
 import { useLanguage } from '../i18n/context'
 import type { Strings } from '../i18n/strings'
 import type { ChatEntry, GenieActivity } from '../state/genie'
+import { waitLabel } from '../waitLabel'
 import { BouncingDotsLoader } from './BouncingDotsLoader'
 import { ICONS } from './icons'
 import { LanguageToggle } from './LanguageToggle'
@@ -23,6 +24,9 @@ interface GeniePaneProps {
 }
 
 function activityLabel(activity: GenieActivity, strings: Strings): string {
+  if (activity.kind === 'waiting') {
+    return `${strings.genieBusy} ${waitLabel(activity.seconds)}`
+  }
   const labels: Readonly<Record<string, string>> = strings.genieSteps
   return (activity.kind === 'tool' && labels[activity.name]) || strings.genieThinking
 }
@@ -46,6 +50,7 @@ const Bubble = memo(function Bubble({ entry, activity, reading, onRead, onRetry 
         }`}
       >
         {entry.text}
+        {entry.retryAfter !== undefined && ` ${strings.limitReached} ${waitLabel(entry.retryAfter)}`}
       </p>
     )
     return onRetry && entry.retryText !== undefined ? (

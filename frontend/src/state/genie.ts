@@ -1,6 +1,7 @@
 import type {
   CartView,
   ChatEvent,
+  ChatFailure,
   OrderOut,
   PreviewOrderResponse,
   TokenUsage,
@@ -12,6 +13,7 @@ export interface ChatEntry {
   text: string
   tone: 'normal' | 'error'
   retryText?: string
+  retryAfter?: number
 }
 
 export interface TraceEntry {
@@ -25,7 +27,7 @@ export interface TraceEntry {
   durationMs: number | null
 }
 
-export type GenieActivity = { kind: 'connecting' } | { kind: 'thinking' } | { kind: 'tool'; name: string }
+export type GenieActivity = { kind: 'connecting' } | { kind: 'thinking' } | { kind: 'waiting'; seconds: number } | { kind: 'tool'; name: string }
 
 export interface GenieState {
   sessionId: string | null
@@ -48,7 +50,7 @@ export type GenieAction =
   | { type: 'retry_message'; noticeId: string; replyId: string }
   | { type: 'stream_event'; event: ChatEvent; at: number }
   | { type: 'stream_end' }
-  | { type: 'notice'; id: string; text: string; tone: ChatEntry['tone'] }
+  | { type: 'notice'; id: string; text: string; tone: ChatEntry['tone']; retryText?: string }
   | { type: 'cart_loaded'; cart: CartView }
   | { type: 'cart_failed' }
   | { type: 'preview_loaded'; preview: PreviewOrderResponse }
@@ -103,14 +105,15 @@ function appendToReply(entries: ChatEntry[], text: string): ChatEntry[] {
   return [...entries, { id: `reply-${entries.length}`, role: 'assistant', text, tone: 'normal' }]
 }
 
-function failureNotice(entries: ChatEntry[], message: string, retryable: boolean): ChatEntry {
-  const asked = retryable ? entries.findLast((entry) => entry.role === 'user') : undefined
+function failureNotice(entries: ChatEntry[], failure: ChatFailure): ChatEntry {
+  const asked = failure.retryable ? entries.findLast((entry) => entry.role === 'user') : undefined
   return {
     id: `error-${entries.length}`,
     role: 'notice',
-    text: message,
+    text: failure.message,
     tone: 'error',
     ...(asked ? { retryText: asked.text } : {}),
+    ...(failure.retry_after ? { retryAfter: failure.retry_after } : {}),
   }
 }
 
@@ -127,6 +130,8 @@ function applyEvent(state: GenieState, event: ChatEvent, at: number): GenieState
   switch (event.type) {
     case 'session':
       return { ...state, sessionId: event.data.session_id, activity: { kind: 'thinking' } }
+    case 'waiting':
+      return { ...state, activity: { kind: 'waiting', seconds: event.data.seconds } }
     case 'token':
       return { ...state, activity: null, entries: appendToReply(state.entries, event.data.text) }
     case 'tool_call':
@@ -185,7 +190,7 @@ function applyEvent(state: GenieState, event: ChatEvent, at: number): GenieState
         ...state,
         entries: [
           ...state.entries,
-          failureNotice(state.entries, event.data.message, event.data.retryable === true),
+          failureNotice(state.entries, event.data),
         ],
       }
     case 'done': {
@@ -243,7 +248,16 @@ export function genieReducer(state: GenieState, action: GenieAction): GenieState
     case 'notice':
       return {
         ...state,
-        entries: [...state.entries, { id: action.id, role: 'notice', text: action.text, tone: action.tone }],
+        entries: [
+          ...state.entries,
+          {
+            id: action.id,
+            role: 'notice',
+            text: action.text,
+            tone: action.tone,
+            ...(action.retryText === undefined ? {} : { retryText: action.retryText }),
+          },
+        ],
       }
     case 'cart_loaded':
       return { ...state, cart: action.cart, cartLoading: false }

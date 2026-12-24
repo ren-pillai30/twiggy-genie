@@ -104,3 +104,59 @@ it('resends a failed message without repeating it in the chat', async () => {
     Array.from({ length: 2 }, () => ({ message: 'something spicy', language: 'english', session_id: 's1' })),
   )
 })
+
+it('retries after a refused request, clears the error at once and shows a long wait', async () => {
+  const user = userEvent.setup()
+  Element.prototype.scrollTo = () => undefined
+  const encoder = new TextEncoder()
+  let push: (type: string, data: unknown) => void = () => undefined
+  let close = () => undefined as void
+  const live = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    start(controller) {
+      push = (type, data) => controller.enqueue(encoder.encode(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`))
+      close = () => controller.close()
+    },
+  })
+  const replies = [
+    new Response(JSON.stringify({ code: 'RATE_LIMITED', message: 'Too many requests.' }), { status: 429 }),
+    new Response(live, { status: 200 }),
+  ]
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    if (!String(url).endsWith('/api/chat')) {
+      return Promise.resolve(new Response('{}', { status: 404 }))
+    }
+    chatBodies.push(JSON.parse(String(init.body)))
+    return Promise.resolve(replies.shift())
+  })
+  function Chat() {
+    const { state, send, retry, stop } = useGenie('token')
+    return (
+      <GeniePane
+        entries={state.entries}
+        streaming={state.streaming}
+        activity={state.activity}
+        initialDraft=""
+        onSend={(message) => void send(message)}
+        onRetry={(notice) => void retry(notice)}
+        onStop={stop}
+      />
+    )
+  }
+  render(<Chat />, { wrapper: LanguageProvider })
+  await user.type(screen.getByRole('textbox'), 'lunch{Enter}')
+  await user.click(await screen.findByRole('button', { name: /^Retry/ }))
+  expect(chatBodies).toHaveLength(2)
+  expect(screen.queryByText('Too many requests.')).toBeNull()
+  expect(screen.queryByRole('button', { name: /^Retry/ })).toBeNull()
+  expect(screen.getByRole('status', { name: /thinking/ })).toBeTruthy()
+
+  push('session', { session_id: 's1' })
+  push('waiting', { seconds: 34 })
+  expect(await screen.findByRole('status', { name: /busy.*34 s$/ })).toBeTruthy()
+  push('error', { code: 'LLM_UNAVAILABLE', message: 'Cannot reach it.', retryable: true, retry_after: 9000 })
+  push('done', {})
+  close()
+  expect(await screen.findByText(/Cannot reach it\..*3 h$/)).toBeTruthy()
+  expect(await screen.findByRole('button', { name: /^Retry/ })).toBeTruthy()
+  expect(screen.getAllByText('lunch')).toHaveLength(1)
+})

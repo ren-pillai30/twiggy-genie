@@ -39,6 +39,7 @@ const CHAT_EVENTS = new Set<ChatEvent['type']>([
   'token',
   'cart_updated',
   'order_placed',
+  'waiting',
   'error',
   'done',
 ])

@@ -106,16 +106,18 @@ async def _failure(response: httpx.Response) -> LLMError:
     status = response.status_code
     try:
         error = json.loads(await response.aread())["error"]
+        name = error.get("code") or error.get("type")
         invalid_call = status == httpx.codes.BAD_REQUEST and (
             error.get("code") == "tool_use_failed" or "failed_generation" in error
         )
     except (ValueError, KeyError, TypeError, AttributeError):
-        invalid_call = False
+        name, invalid_call = None, False
     return LLMError(
         f"Language model error ({status}).",
         status=status,
         transient=invalid_call,
         retry_after=_seconds(response.headers.get("retry-after")),
+        provider_error=name,
     )
 
 
@@ -136,11 +138,13 @@ async def _chunks(response: httpx.Response) -> AsyncIterator[dict[str, Any]]:
 
 
 class GroqClient:
-    def __init__(self, settings: Settings, http: httpx.AsyncClient | None = None) -> None:
-        if settings.groq_api_key is None or not settings.groq_model:
+    def __init__(
+        self, settings: Settings, model: str, http: httpx.AsyncClient | None = None
+    ) -> None:
+        if settings.groq_api_key is None:
             raise LLMError("The fallback language model is not configured.", status=503)
-        self.model = settings.groq_model
-        self.label = f"groq/{settings.groq_model}"
+        self.model = model
+        self.label = f"groq/{model}"
         self.temperature = settings.llm_temperature
         self.max_output_tokens = settings.llm_max_output_tokens
         self._headers = {"Authorization": f"Bearer {settings.groq_api_key.get_secret_value()}"}

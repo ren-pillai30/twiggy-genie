@@ -26,6 +26,8 @@ EXTRA_FIELDS = (
     "provider",
     "status_code",
     "exception_class",
+    "provider_error",
+    "retry_after",
     "attempt",
     "failover_triggered",
 )
