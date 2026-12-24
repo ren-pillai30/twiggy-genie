@@ -11,6 +11,7 @@ export interface ChatEntry {
   role: 'user' | 'assistant' | 'notice'
   text: string
   tone: 'normal' | 'error'
+  retryText?: string
 }
 
 export interface TraceEntry {
@@ -44,6 +45,7 @@ export interface GenieState {
 
 export type GenieAction =
   | { type: 'user_message'; id: string; replyId: string; text: string }
+  | { type: 'retry_message'; noticeId: string; replyId: string }
   | { type: 'stream_event'; event: ChatEvent; at: number }
   | { type: 'stream_end' }
   | { type: 'notice'; id: string; text: string; tone: ChatEntry['tone'] }
@@ -99,6 +101,26 @@ function appendToReply(entries: ChatEntry[], text: string): ChatEntry[] {
     return [...entries.slice(0, -1), { ...last, text: last.text + text }]
   }
   return [...entries, { id: `reply-${entries.length}`, role: 'assistant', text, tone: 'normal' }]
+}
+
+function failureNotice(entries: ChatEntry[], message: string, retryable: boolean): ChatEntry {
+  const asked = retryable ? entries.findLast((entry) => entry.role === 'user') : undefined
+  return {
+    id: `error-${entries.length}`,
+    role: 'notice',
+    text: message,
+    tone: 'error',
+    ...(asked ? { retryText: asked.text } : {}),
+  }
+}
+
+function withoutRetry(entries: ChatEntry[]): ChatEntry[] {
+  return entries.map(({ id, role, text, tone }) => ({ id, role, text, tone }))
+}
+
+function withoutFailedReply(entries: ChatEntry[], noticeId: string): ChatEntry[] {
+  const asked = entries.findLastIndex((entry) => entry.role === 'user')
+  return entries.filter((entry, index) => index <= asked || (entry.role !== 'assistant' && entry.id !== noticeId))
 }
 
 function applyEvent(state: GenieState, event: ChatEvent, at: number): GenieState {
@@ -163,7 +185,7 @@ function applyEvent(state: GenieState, event: ChatEvent, at: number): GenieState
         ...state,
         entries: [
           ...state.entries,
-          { id: `error-${state.entries.length}`, role: 'notice', text: event.data.message, tone: 'error' },
+          failureNotice(state.entries, event.data.message, event.data.retryable === true),
         ],
       }
     case 'done': {
@@ -191,8 +213,18 @@ export function genieReducer(state: GenieState, action: GenieAction): GenieState
         streaming: true,
         activity: { kind: 'connecting' },
         entries: [
-          ...state.entries,
+          ...withoutRetry(state.entries),
           { id: action.id, role: 'user', text: action.text, tone: 'normal' },
+          { id: action.replyId, role: 'assistant', text: '', tone: 'normal' },
+        ],
+      }
+    case 'retry_message':
+      return {
+        ...state,
+        streaming: true,
+        activity: { kind: 'connecting' },
+        entries: [
+          ...withoutFailedReply(state.entries, action.noticeId),
           { id: action.replyId, role: 'assistant', text: '', tone: 'normal' },
         ],
       }

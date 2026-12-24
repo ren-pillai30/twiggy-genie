@@ -260,7 +260,7 @@ export type ChatEvent =
   | { type: 'token'; data: { text: string } }
   | { type: 'cart_updated'; data: { cart: CartView } }
   | { type: 'order_placed'; data: { order: OrderOut } }
-  | { type: 'error'; data: { code: string; message: string } }
+  | { type: 'error'; data: { code: string; message: string; retryable?: boolean } }
   | {
       type: 'done'
       data: {

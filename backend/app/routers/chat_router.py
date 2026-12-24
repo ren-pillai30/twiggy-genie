@@ -12,6 +12,7 @@ from app.auth import bind_user
 from app.deps import AUTHENTICATED, CurrentUserId, Service
 from app.enums import TERMINAL_STATUSES
 from app.errors import LLMUnavailable, RateLimited
+from app.logging_config import request_id_var
 from app.rate_limit import enforce, limit, slot
 from app.schemas import ChatMessageList, ChatRequest, ChatSessionList
 from app.sse import Emit, sse_response
@@ -62,6 +63,7 @@ async def chat(
         await emit("session", {"session_id": str(session.id)})
 
         async def turn() -> None:
+            request_id_var.set(request_id)
             await agent.run_turn(
                 user_id=user_id,
                 session_id=session.id,

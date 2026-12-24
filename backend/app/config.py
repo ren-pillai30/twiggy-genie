@@ -101,6 +101,8 @@ class Settings(BaseSettings):
     llm_max_retries: int = Field(default=2, ge=0, le=2)
     llm_backoff_base_seconds: float = Field(default=0.5, ge=0, le=10)
     llm_backoff_max_seconds: float = Field(default=4, ge=0, le=30)
+    llm_failover_timeout_seconds: float = Field(default=10, gt=0, le=60)
+    llm_retry_after_max_seconds: float = Field(default=8, ge=0, le=20)
     groq_api_key: SecretStr | None = None
     groq_model: str | None = None
     agent_turn_timeout_seconds: float = Field(default=60, gt=0, le=300)

@@ -24,15 +24,27 @@ SERVER_ONLY_KEYS = frozenset(
 
 
 class LLMError(Exception):
-    def __init__(self, message: str, status: int | None = None, *, transient: bool = False) -> None:
+    def __init__(
+        self,
+        message: str,
+        status: int | None = None,
+        *,
+        transient: bool = False,
+        retry_after: float | None = None,
+    ) -> None:
         super().__init__(message)
         self.status = status
         self.transient = transient
+        self.retry_after = retry_after
         self.partial_reply = False
 
     @property
     def retryable(self) -> bool:
         return self.transient or self.status is None or self.status in RETRYABLE_STATUS
+
+    @property
+    def reason(self) -> str:
+        return type(self.__cause__ or self).__name__
 
     @property
     def timed_out(self) -> bool:
@@ -176,6 +188,18 @@ def _contents(messages: Sequence[LLMMessage], context: str) -> list[types.Conten
     return contents
 
 
+def retry_delay(details: Any) -> float | None:
+    try:
+        delays = [
+            float(item["retryDelay"].removesuffix("s"))
+            for item in details["error"]["details"]
+            if "retryDelay" in item
+        ]
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+    return max(delays, default=None)
+
+
 class GeminiClient:
     def __init__(self, settings: Settings) -> None:
         if (
@@ -236,7 +260,13 @@ class GeminiClient:
             if usage is not None:
                 yield usage
         except genai_errors.APIError as exc:
-            raise LLMError(f"Language model error ({exc.code}).", status=exc.code) from exc
+            raise LLMError(
+                f"Language model error ({exc.code}).",
+                status=exc.code,
+                retry_after=retry_delay(exc.details),
+            ) from exc
+        except genai_errors.UnknownApiResponseError as exc:
+            raise LLMError("The language model stream was malformed.") from exc
         except TRANSPORT_TIMEOUTS as exc:
             raise LLMError("Language model timed out.", status=TIMEOUT_STATUS) from exc
         except TRANSPORT_ERRORS as exc:

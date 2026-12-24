@@ -3,7 +3,7 @@ import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import type { CartView, OrderOut, PreviewOrderResponse, ToolResultPayload } from '../api/types'
 import { useLanguage } from '../i18n/context'
-import { genieReducer, initialGenieState, type GenieState } from '../state/genie'
+import { genieReducer, initialGenieState, type ChatEntry, type GenieState } from '../state/genie'
 
 const MAX_MESSAGE_CHARS = 1000
 const STALE_PREVIEW_CODES = new Set([
@@ -18,6 +18,7 @@ const STALE_PREVIEW_CODES = new Set([
 export interface GenieControls {
   state: GenieState
   send: (message: string) => Promise<void>
+  retry: (notice: ChatEntry) => Promise<void>
   stop: () => void
   refreshCart: () => Promise<void>
   setCart: (cart: CartView) => void
@@ -81,15 +82,20 @@ export function useGenie(token: string, onToolResult?: (result: ToolResultPayloa
     return () => controller.current?.abort()
   }, [refreshCart])
 
-  const send = useCallback(
-    async (message: string) => {
+  const deliver = useCallback(
+    async (message: string, noticeId: string | null) => {
       const text = message.trim().slice(0, MAX_MESSAGE_CHARS)
       if (!text || controller.current) {
         return
       }
       const abort = new AbortController()
       controller.current = abort
-      dispatch({ type: 'user_message', id: crypto.randomUUID(), replyId: crypto.randomUUID(), text })
+      const replyId = crypto.randomUUID()
+      dispatch(
+        noticeId === null
+          ? { type: 'user_message', id: crypto.randomUUID(), replyId, text }
+          : { type: 'retry_message', noticeId, replyId },
+      )
       try {
         await api.chat(token, text, sessionRef.current, language, abort.signal, (event) => {
           dispatch({ type: 'stream_event', event, at: performance.now() })
@@ -108,6 +114,16 @@ export function useGenie(token: string, onToolResult?: (result: ToolResultPayloa
       }
     },
     [token, language, report, refreshCart],
+  )
+
+  const send = useCallback((message: string) => deliver(message, null), [deliver])
+  const retry = useCallback(
+    async (notice: ChatEntry) => {
+      if (notice.retryText !== undefined) {
+        await deliver(notice.retryText, notice.id)
+      }
+    },
+    [deliver],
   )
 
   const stop = useCallback(() => controller.current?.abort(), [])
@@ -155,6 +171,7 @@ export function useGenie(token: string, onToolResult?: (result: ToolResultPayloa
   return {
     state,
     send,
+    retry,
     stop,
     refreshCart,
     setCart,

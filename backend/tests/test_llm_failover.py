@@ -8,10 +8,20 @@ import pytest
 from fastapi import FastAPI
 
 from app.genie_tools import GENIE_TOOLS
-from app.llm import GeminiClient, LLMError, LLMMessage, StreamItem, TextDelta, ToolCall, Usage
+from app.llm import (
+    GeminiClient,
+    LLMError,
+    LLMMessage,
+    StreamItem,
+    TextDelta,
+    ToolCall,
+    Usage,
+    retry_delay,
+)
 from app.llm_groq import GROQ_CHAT_URL, GroqClient
 from app.llm_providers import build_providers
-from tests.conftest import Catalog, TokenFactory, make_settings
+from app.logging_config import JsonFormatter
+from tests.conftest import Catalog, FrozenClock, TokenFactory, make_settings
 from tests.fakes import FakeLLM, call, last_tool_data, text
 from tests.test_agent import Harness, _order_count, _user, assert_backoff, named
 
@@ -23,17 +33,18 @@ def _pair(primary: FakeLLM, fallback: FakeLLM) -> tuple[FakeLLM, FakeLLM]:
     return primary, fallback
 
 
-async def test_fallback_serves_the_turn_after_bounded_retries(
-    app: FastAPI, eval_user: TokenFactory
+@pytest.mark.parametrize("status", [429, 503, 408, None])
+async def test_the_fallback_takes_over_at_once(
+    app: FastAPI, eval_user: TokenFactory, status: int | None
 ) -> None:
     primary, fallback = _pair(
-        FakeLLM(steps=[LLMError("busy", BUSY) for _ in range(9)]),
+        FakeLLM(steps=[LLMError("busy", status) for _ in range(9)]),
         FakeLLM(steps=[[call("view_cart")], text("Cart is empty.")]),
     )
     harness = Harness(app, await _user(eval_user), primary, fallback)
     events = await harness.turn("cart?")
-    assert len(primary.calls) == 3
-    assert_backoff(harness.sleeps, [0.5, 1.0])
+    assert len(primary.calls) == 1
+    assert harness.sleeps == []
     assert len(fallback.calls) == 2
     assert fallback.calls[0].system == primary.calls[0].system
     assert fallback.calls[0].tool_names == primary.calls[0].tool_names
@@ -55,13 +66,48 @@ async def test_fallback_continues_a_half_finished_turn(
     assert named(events, "done")[0]["providers"] == ["fake/primary", "fake/fallback"]
 
 
-async def test_a_timeout_goes_straight_to_the_fallback(
+async def test_a_stalled_model_is_abandoned_for_the_fallback(
     app: FastAPI, eval_user: TokenFactory
 ) -> None:
-    primary, fallback = _pair(FakeLLM(steps=[LLMError("slow", 408)]), FakeLLM())
-    harness = Harness(app, await _user(eval_user), primary, fallback)
-    await harness.turn("hi")
+    primary, fallback = _pair(FakeLLM(delay=30), FakeLLM())
+    harness = Harness(
+        app, await _user(eval_user), primary, fallback, llm_failover_timeout_seconds=0.05
+    )
+    events = await harness.turn("hi")
     assert (len(primary.calls), harness.sleeps) == (1, [])
+    assert named(events, "done")[0]["providers"] == ["fake/fallback"]
+
+
+async def test_the_first_model_gets_another_chance_when_the_fallback_is_busy(
+    app: FastAPI, eval_user: TokenFactory
+) -> None:
+    primary, fallback = _pair(
+        FakeLLM(steps=[LLMError("busy", BUSY), text("Namaste!")]),
+        FakeLLM(steps=[LLMError("too large", 413)]),
+    )
+    harness = Harness(app, await _user(eval_user), primary, fallback)
+    events = await harness.turn("hi")
+    assert_backoff(harness.sleeps, [0.5])
+    assert named(events, "error") == []
+    assert named(events, "done")[0]["providers"] == ["fake/primary"]
+
+
+@pytest.mark.parametrize(("hint", "least", "most"), [(3.0, 3.0, 3.5), (9000.0, 0.0, 0.5)])
+async def test_a_short_wait_asked_for_by_the_model_is_respected(
+    app: FastAPI, eval_user: TokenFactory, hint: float, least: float, most: float
+) -> None:
+    llm = FakeLLM(steps=[LLMError("busy", BUSY, retry_after=hint), text("Namaste!")])
+    harness = Harness(app, await _user(eval_user), llm)
+    assert named(await harness.turn("hi"), "error") == []
+    [waited] = harness.sleeps
+    assert least < waited <= most
+
+
+def test_retry_hints_are_read_from_gemini_errors() -> None:
+    details = [{"@type": "Help"}, {"@type": "RetryInfo", "retryDelay": "12.5s"}]
+    assert retry_delay({"error": {"details": details}}) == 12.5
+    for unusable in (None, {}, {"error": {"details": [{"retryDelay": "soon"}]}}):
+        assert retry_delay(unusable) is None
 
 
 async def test_a_half_streamed_reply_is_never_restarted_elsewhere(
@@ -80,19 +126,82 @@ async def test_a_half_streamed_reply_is_never_restarted_elsewhere(
 
 
 async def test_exhausting_both_providers_ends_with_a_clear_error(
-    app: FastAPI, eval_user: TokenFactory
+    app: FastAPI, eval_user: TokenFactory, caplog: pytest.LogCaptureFixture
 ) -> None:
     primary, fallback = _pair(
         FakeLLM(steps=[LLMError("busy", BUSY) for _ in range(9)]),
         FakeLLM(steps=[LLMError("busy", BUSY) for _ in range(9)]),
     )
     harness = Harness(app, await _user(eval_user), primary, fallback)
-    events = await harness.turn("hi")
+    secret = "private words asha@example.com"
+    events = await harness.turn(secret)
     assert (len(primary.calls), len(fallback.calls)) == (3, 3)
+    assert_backoff(harness.sleeps, [0.5, 1.0])
+    logs = [
+        json.loads(JsonFormatter().format(record))
+        for record in caplog.records
+        if record.name == "twiggy.agent"
+    ]
+    attempts = [entry for entry in logs if entry["message"] == "llm_call_failed"]
+    assert [
+        (row["provider"], row["status_code"], row["attempt"], row["failover_triggered"])
+        for row in attempts
+    ] == [
+        (label, BUSY, attempt, label == "fake/primary")
+        for attempt in (1, 2, 3)
+        for label in ("fake/primary", "fake/fallback")
+    ]
+    assert {row["exception_class"] for row in attempts} == {"LLMError"}
+    assert logs[-1]["message"] == "llm_unavailable"
+    assert secret not in json.dumps(logs)
     [error] = named(events, "error")
+    assert error["retryable"] is True
     assert error["code"] == "LLM_UNAVAILABLE"
     assert "try again" in error["message"]
     assert named(events, "done")[0]["providers"] == []
+
+
+async def test_resending_a_failed_yes_still_places_the_order_once(
+    app: FastAPI, catalog: Catalog, clock: FrozenClock, eval_user: TokenFactory
+) -> None:
+    dish = await catalog.dish(await catalog.restaurant(), price=Decimal("150.00"))
+    llm = FakeLLM(
+        steps=[
+            [call("add_to_cart", dish_id=dish.external_id)],
+            [call("preview_order")],
+            text("Confirm?"),
+        ]
+    )
+    harness = Harness(app, await _user(eval_user), llm)
+    shown = named(await harness.turn("one rice"), "tool_result")[-1]["data"]
+    clock.advance(seconds=1)
+    for _ in range(2):
+        llm.steps = [LLMError("busy", BUSY) for _ in range(3)]
+        assert named(await harness.turn("yes"), "error")[0]["retryable"] is True
+        clock.advance(seconds=1)
+    llm.steps = [
+        [call("place_order", confirmation_id=shown["confirmation_id"])],
+        text("Placed."),
+    ]
+    events = await harness.turn("yes")
+    assert named(events, "order_placed")
+    assert await _order_count(app) == 1
+    sent = [(message.role, message.text) for message in llm.calls[-2].messages]
+    assert sent == [("user", "one rice"), ("assistant", "Confirm?"), ("user", "yes")]
+
+
+async def test_a_turn_that_already_changed_something_is_not_offered_for_resending(
+    app: FastAPI, catalog: Catalog, eval_user: TokenFactory
+) -> None:
+    dish = await catalog.dish(await catalog.restaurant())
+    llm = FakeLLM(
+        steps=[
+            [call("add_to_cart", dish_id=dish.external_id)],
+            *(LLMError("busy", BUSY) for _ in range(3)),
+        ]
+    )
+    events = await Harness(app, await _user(eval_user), llm).turn("one rice")
+    assert named(events, "error")[0]["retryable"] is False
 
 
 async def test_fallback_obeys_the_confirmation_gate_and_guardrails(

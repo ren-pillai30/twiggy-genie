@@ -3,7 +3,7 @@ import json
 import logging
 import random
 import uuid
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Protocol
@@ -25,7 +25,16 @@ from app.genie_tools import (
     with_delivery_note,
 )
 from app.guardrails import is_explicit_confirmation
-from app.llm import LLMClient, LLMError, LLMMessage, TextDelta, ToolCall, Usage
+from app.llm import (
+    TIMEOUT_STATUS,
+    LLMClient,
+    LLMError,
+    LLMMessage,
+    StreamItem,
+    TextDelta,
+    ToolCall,
+    Usage,
+)
 from app.prompts import dynamic_context, language_rule, synthesis_context, system_prompt
 from app.schemas import ChatHistoryItem, ToolResult
 from app.tools import ServiceFactory, ToolRunner, ToolSpec, failure
@@ -41,6 +50,7 @@ LIMIT_CODE = "TOOL_LIMIT_REACHED"
 NOTE_KEY = "delivery_note"
 PENDING_KEY = "pending_confirmation_id"
 PROFILE_KEY = "pending_profile_change"
+FAILED_KEY = "failed"
 TIMEOUT_REPLY = "Sorry, that took too long. Please try again."
 UNAVAILABLE_REPLY = "Sorry, I can't reach the assistant right now. Please try again shortly."
 
@@ -88,6 +98,7 @@ class TurnState:
     previewed: str | None = None
     placed: bool = False
     text: str = ""
+    failed: bool = False
     prompt_tokens: int = 0
     output_tokens: int = 0
     provider_index: int = 0
@@ -96,6 +107,23 @@ class TurnState:
     cart_version: int = 0
     seen: dict[str, tuple[int, ToolResult[Any]]] = field(default_factory=dict)
     evidence: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+async def _prompt_start(
+    stream: AsyncIterator[StreamItem], patience: float | None
+) -> AsyncIterator[StreamItem]:
+    try:
+        async with asyncio.timeout(patience):
+            item = await anext(stream, None)
+    except TimeoutError as exc:
+        raise LLMError("Language model timed out.", status=TIMEOUT_STATUS) from exc
+    while item is not None:
+        yield item
+        item = await anext(stream, None)
+
+
+def _repeats(messages: Sequence[LLMMessage], text: str) -> bool:
+    return bool(messages) and messages[-1].role == "user" and messages[-1].text == text
 
 
 def _call_key(call: ToolCall) -> str:
@@ -170,7 +198,8 @@ class GenieAgent:
         turn_lookups: list[str] = []
         for item in items:
             if item.role is ChatRole.USER and item.content:
-                messages.append(LLMMessage(role="user", text=item.content))
+                if not _repeats(messages, item.content):
+                    messages.append(LLMMessage(role="user", text=item.content))
             elif item.role is ChatRole.TOOL:
                 for call in item.tool_calls or []:
                     if call.get("brief"):
@@ -183,7 +212,7 @@ class GenieAgent:
                 memory.pending = meta.get(PENDING_KEY)
                 memory.profile_change = meta.get(PROFILE_KEY)
                 memory.note = DeliveryNote.from_meta(meta.get(NOTE_KEY))
-                if item.content:
+                if item.content and not meta.get(FAILED_KEY):
                     messages.append(LLMMessage(role="assistant", text=item.content))
         while messages and messages[0].role != "user":
             messages.pop(0)
@@ -240,32 +269,54 @@ class GenieAgent:
         emit: Emit,
         state: TurnState,
     ) -> tuple[str, list[ToolCall]]:
-        while True:
-            provider = self.providers[state.provider_index]
-            try:
-                reply = await self._attempt(provider, context, messages, tools, emit, state)
-            except LLMError as exc:
-                if exc.partial_reply or state.provider_index + 1 == len(self.providers):
-                    raise
-                state.provider_index += 1
-                logger.warning(
-                    "llm_failover",
-                    extra={
-                        "error_code": str(exc.status),
-                        "provider": self.providers[state.provider_index].label,
-                    },
-                )
-                continue
-            if provider.label not in state.served_by:
-                state.served_by.append(provider.label)
-            return reply
+        first = state.provider_index
+        live = [*range(first, len(self.providers)), *range(first)]
+        rounds = self.settings.llm_max_retries + 1
+        for attempt in range(1, rounds + 1):
+            hints: list[float] = []
+            order = list(live)
+            for position, index in enumerate(order):
+                provider = self.providers[index]
+                try:
+                    reply = await self._attempt(
+                        provider, context, messages, tools, emit, state, impatient=len(live) > 1
+                    )
+                except LLMError as exc:
+                    if not exc.retryable or (exc.timed_out and len(live) > 1):
+                        live.remove(index)
+                    if exc.retry_after is not None:
+                        hints.append(exc.retry_after)
+                    failover = not exc.partial_reply and position + 1 < len(order)
+                    logger.warning(
+                        "llm_call_failed",
+                        extra={
+                            "provider": provider.label,
+                            "status_code": exc.status,
+                            "exception_class": exc.reason,
+                            "attempt": attempt,
+                            "failover_triggered": failover,
+                        },
+                    )
+                    if failover:
+                        continue
+                    if exc.partial_reply or attempt == rounds or not live:
+                        raise
+                    await self.sleep(self._delay(attempt - 1, hints))
+                else:
+                    state.provider_index = index
+                    if provider.label not in state.served_by:
+                        state.served_by.append(provider.label)
+                    return reply
+        raise LLMError("Language model retries exhausted.")
 
-    def _backoff(self, attempt: int) -> float:
+    def _delay(self, attempt: int, hints: Sequence[float]) -> float:
         ceiling = min(
             self.settings.llm_backoff_base_seconds * 2**attempt,
             self.settings.llm_backoff_max_seconds,
         )
-        return _jitter.uniform(ceiling / 2, ceiling)
+        backoff = _jitter.uniform(ceiling / 2, ceiling)
+        hint = min(hints, default=0.0)
+        return hint + backoff if hint <= self.settings.llm_retry_after_max_seconds else backoff
 
     async def _attempt(
         self,
@@ -275,40 +326,29 @@ class GenieAgent:
         tools: Sequence[ToolSpec],
         emit: Emit,
         state: TurnState,
+        *,
+        impatient: bool,
     ) -> tuple[str, list[ToolCall]]:
-        retries = self.settings.llm_max_retries
-        has_fallback = state.provider_index + 1 < len(self.providers)
-        for attempt in range(retries + 1):
-            text: list[str] = []
-            calls: list[ToolCall] = []
-            streamed = False
-            try:
-                async for item in provider.stream(
-                    system=system_prompt(state.language),
-                    context=context,
-                    messages=messages,
-                    tools=tools,
-                ):
-                    if isinstance(item, TextDelta):
-                        streamed = True
-                        text.append(item.text)
-                        await emit("token", {"text": item.text})
-                    elif isinstance(item, Usage):
-                        state.prompt_tokens += item.prompt_tokens
-                        state.output_tokens += item.output_tokens
-                    else:
-                        calls.append(item)
-                return "".join(text), calls
-            except LLMError as exc:
-                exc.partial_reply = streamed
-                give_up = attempt == retries or (exc.timed_out and has_fallback)
-                if streamed or not exc.retryable or give_up:
-                    raise
-                logger.warning(
-                    "llm_retry", extra={"error_code": str(exc.status), "provider": provider.label}
-                )
-                await self.sleep(self._backoff(attempt))
-        raise LLMError("Language model retries exhausted.")
+        text: list[str] = []
+        calls: list[ToolCall] = []
+        stream = provider.stream(
+            system=system_prompt(state.language), context=context, messages=messages, tools=tools
+        )
+        patience = self.settings.llm_failover_timeout_seconds if impatient else None
+        try:
+            async for item in _prompt_start(stream, patience):
+                if isinstance(item, TextDelta):
+                    text.append(item.text)
+                    await emit("token", {"text": item.text})
+                elif isinstance(item, Usage):
+                    state.prompt_tokens += item.prompt_tokens
+                    state.output_tokens += item.output_tokens
+                else:
+                    calls.append(item)
+        except LLMError as exc:
+            exc.partial_reply = bool(text)
+            raise
+        return "".join(text), calls
 
     def _guard_profile(self, call: ToolCall, state: TurnState) -> ToolResult[Any] | None:
         change = loosened_safety(call.args, state.diet, state.allergens)
@@ -483,13 +523,18 @@ class GenieAgent:
         raise LLMError("The language model returned no text.")
 
     async def _persist(self, session_id: uuid.UUID, message: str, state: TurnState) -> None:
-        pending = state.previewed if not state.placed else None
+        carried = state.pending_in if state.failed else None
+        pending = (state.previewed or carried) if not state.placed else None
+        profile_change = state.profile_change or (
+            state.profile_change_in if state.failed and not state.profile_edited else None
+        )
         assistant = ChatHistoryItem(
             role=ChatRole.ASSISTANT,
             content=state.text,
             meta={
                 PENDING_KEY: pending,
-                PROFILE_KEY: state.profile_change,
+                PROFILE_KEY: profile_change,
+                FAILED_KEY: state.failed,
                 NOTE_KEY: state.note.as_meta() if state.note else None,
                 "tool_calls": state.tool_calls,
                 "providers": state.served_by,
@@ -498,6 +543,13 @@ class GenieAgent:
         user = ChatHistoryItem(role=ChatRole.USER, content=message)
         async with self.factory() as service:
             await service.append_chat_messages(session_id, [user, *state.records, assistant])
+
+    async def _fail(self, state: TurnState, code: str, message: str, emit: Emit) -> None:
+        state.failed = True
+        state.text = state.text or message
+        await emit(
+            "error", {"code": code, "message": message, "retryable": state.cart_version == 0}
+        )
 
     async def run_turn(
         self,
@@ -533,17 +585,25 @@ class GenieAgent:
         try:
             async with asyncio.timeout(self.settings.agent_turn_timeout_seconds):
                 context = await self._context(memory, state, language)
-                messages = [*memory.messages, LLMMessage(role="user", text=text)]
+                earlier = (
+                    memory.messages[:-1] if _repeats(memory.messages, text) else memory.messages
+                )
+                messages = [*earlier, LLMMessage(role="user", text=text)]
                 await self._loop(
                     state, messages, context, user_id=user_id, request_id=request_id, emit=emit
                 )
         except TimeoutError:
-            state.text = state.text or TIMEOUT_REPLY
-            await emit("error", {"code": "AGENT_TIMEOUT", "message": TIMEOUT_REPLY})
+            await self._fail(state, "AGENT_TIMEOUT", TIMEOUT_REPLY, emit)
         except LLMError as exc:
-            logger.warning("llm_unavailable", extra={"error_code": str(exc.status)})
-            state.text = state.text or UNAVAILABLE_REPLY
-            await emit("error", {"code": "LLM_UNAVAILABLE", "message": UNAVAILABLE_REPLY})
+            logger.error(
+                "llm_unavailable",
+                extra={
+                    "error_code": "LLM_UNAVAILABLE",
+                    "status_code": exc.status,
+                    "exception_class": exc.reason,
+                },
+            )
+            await self._fail(state, "LLM_UNAVAILABLE", UNAVAILABLE_REPLY, emit)
         await self._persist(session_id, text, state)
         await emit(
             "done",

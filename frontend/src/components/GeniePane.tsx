@@ -18,6 +18,7 @@ interface GeniePaneProps {
   activity: GenieActivity | null
   initialDraft: string
   onSend: (message: string) => void
+  onRetry?: (notice: ChatEntry) => void
   onStop: () => void
 }
 
@@ -31,20 +32,37 @@ interface BubbleProps {
   activity: GenieActivity | null
   reading: boolean
   onRead: ((id: string, text: string) => void) | null
+  onRetry: ((notice: ChatEntry) => void) | null
 }
 
-const Bubble = memo(function Bubble({ entry, activity, reading, onRead }: BubbleProps) {
+const Bubble = memo(function Bubble({ entry, activity, reading, onRead, onRetry }: BubbleProps) {
   const { strings } = useLanguage()
   if (entry.role === 'notice') {
-    return (
+    const notice = (
       <p
         role={entry.tone === 'error' ? 'alert' : 'status'}
-        className={`animate-rise mx-auto max-w-[90%] rounded-xl px-3.5 py-2 text-center text-[13px] font-medium ${
+        className={`animate-rise max-w-[90%] rounded-xl px-3.5 py-2 text-center text-[13px] font-medium ${entry.retryText === undefined ? 'mx-auto' : ''} ${
           entry.tone === 'error' ? 'bg-alert-soft text-alert' : 'bg-veg-soft text-veg-ink'
         }`}
       >
         {entry.text}
       </p>
+    )
+    return onRetry && entry.retryText !== undefined ? (
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        {notice}
+        <Button
+          variant="outline"
+          className="min-h-9 px-3 py-1.5"
+          aria-label={`${strings.retry}: ${strings.retryMessage}`}
+          onClick={() => onRetry(entry)}
+        >
+          <Icon path={ICONS.retry} className="h-4 w-4" />
+          {strings.retry}
+        </Button>
+      </div>
+    ) : (
+      notice
     )
   }
   const mine = entry.role === 'user'
@@ -80,10 +98,11 @@ const Bubble = memo(function Bubble({ entry, activity, reading, onRead }: Bubble
   )
 })
 
-export function GeniePane({ entries, streaming, activity, initialDraft, onSend, onStop }: GeniePaneProps) {
+export function GeniePane({ entries, streaming, activity, initialDraft, onSend, onRetry, onStop }: GeniePaneProps) {
   const { strings, speechLocale } = useLanguage()
   const [draft, setDraft] = useState(initialDraft.slice(0, MAX_CHARS))
   const scroller = useRef<HTMLDivElement>(null)
+  const composer = useRef<HTMLTextAreaElement>(null)
 
   const appendTranscript = useCallback(
     (text: string) => setDraft((current) => `${current} ${text}`.trim().slice(0, MAX_CHARS)),
@@ -98,6 +117,14 @@ export function GeniePane({ entries, streaming, activity, initialDraft, onSend, 
       stopReading()
     }
   }, [streaming, stopReading])
+
+  const retry = useCallback(
+    (notice: ChatEntry) => {
+      composer.current?.focus()
+      onRetry?.(notice)
+    },
+    [onRetry],
+  )
 
   const listen = () => {
     stopReading()
@@ -166,6 +193,7 @@ export function GeniePane({ entries, streaming, activity, initialDraft, onSend, 
               entry={entry}
               activity={index === entries.length - 1 ? activity : null}
               reading={readingId === entry.id}
+              onRetry={onRetry && !streaming ? retry : null}
               onRead={canRead && index !== streamingReply ? toggleReading : null}
             />
           ))
@@ -174,6 +202,7 @@ export function GeniePane({ entries, streaming, activity, initialDraft, onSend, 
       <form onSubmit={submit} className="border-t border-line p-4">
         <div className="flex items-end gap-2 rounded-2xl border border-edge px-3 py-2 focus-within:border-badge focus-within:ring-1 focus-within:ring-badge">
           <textarea
+            ref={composer}
             value={draft}
             onChange={(event) => setDraft(event.target.value.slice(0, MAX_CHARS))}
             onKeyDown={onKeyDown}

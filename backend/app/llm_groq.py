@@ -95,6 +95,13 @@ def _usage(chunk: dict[str, Any]) -> Usage | None:
     )
 
 
+def _seconds(value: str | None) -> float | None:
+    try:
+        return None if value is None else float(value)
+    except ValueError:
+        return None
+
+
 async def _failure(response: httpx.Response) -> LLMError:
     status = response.status_code
     try:
@@ -104,7 +111,12 @@ async def _failure(response: httpx.Response) -> LLMError:
         )
     except (ValueError, KeyError, TypeError, AttributeError):
         invalid_call = False
-    return LLMError(f"Language model error ({status}).", status=status, transient=invalid_call)
+    return LLMError(
+        f"Language model error ({status}).",
+        status=status,
+        transient=invalid_call,
+        retry_after=_seconds(response.headers.get("retry-after")),
+    )
 
 
 async def _chunks(response: httpx.Response) -> AsyncIterator[dict[str, Any]]:

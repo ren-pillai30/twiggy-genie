@@ -155,6 +155,7 @@ export function Workspace({ token }: { token: string }) {
                     activity={state.activity}
                     initialDraft={draftFrom(routeState)}
                     onSend={(message) => void genie.send(message)}
+                    onRetry={genie.retry}
                     onStop={genie.stop}
                   />
                   <div className="space-y-6">

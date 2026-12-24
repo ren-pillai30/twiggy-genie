@@ -24,6 +24,10 @@ EXTRA_FIELDS = (
     "status",
     "latency_ms",
     "provider",
+    "status_code",
+    "exception_class",
+    "attempt",
+    "failover_triggered",
 )
 
 
