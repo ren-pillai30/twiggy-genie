@@ -129,6 +129,7 @@ class TurnState:
     cart_version: int = 0
     clear_held: bool = False
     wants_food: bool = False
+    step_failed: bool = False
     seen: dict[str, tuple[int, ToolResult[Any]]] = field(default_factory=dict)
     evidence: dict[str, dict[str, Any]] = field(default_factory=dict)
 
@@ -156,6 +157,11 @@ def _cart_kept() -> ToolResult[Any]:
 
 def _replaces_cart(spec: ToolSpec) -> bool:
     return spec.mutates_cart and spec.name not in {CLEAR, UPDATE}
+
+
+def _starts_replacement(call: ToolCall, state: TurnState) -> bool:
+    asked = call.args.get("replace_cart") is True and call.args.get("set_quantity") is True
+    return call.name == ADD and asked and state.cart_version == 0
 
 
 async def _prompt_start(
@@ -432,6 +438,12 @@ class GenieAgent:
     def _guard(self, call: ToolCall, state: TurnState) -> ToolResult[Any] | None:
         if call.name == PROFILE:
             return self._guard_profile(call, state)
+        if call.name == PREVIEW and state.step_failed:
+            return failure(
+                "PREVIEW_SKIPPED",
+                "An earlier call in this step failed, so nothing was previewed. Deal with that "
+                "result first.",
+            )
         if call.name == PREVIEW and state.ready_to_place and state.cart_version == 0:
             return failure(
                 "ALREADY_CONFIRMED",
@@ -532,7 +544,7 @@ class GenieAgent:
             return await self._hold_clear(state)
         if spec.name in LOOKUP_TOOLS:
             state.wants_food = True
-        elif state.clear_held and _replaces_cart(spec):
+        elif (state.clear_held and _replaces_cart(spec)) or _starts_replacement(call, state):
             return await self._replace_held_cart(
                 spec, call, state, user_id=user_id, request_id=request_id
             )
@@ -615,6 +627,11 @@ class GenieAgent:
     def _cart_context(context: str, state: TurnState) -> str:
         return kept_cart_context(context) if state.clear_held and state.wants_food else context
 
+    def _full_results(self, state: TurnState) -> int:
+        if state.previewed is not None:
+            return 0
+        return 1 if state.cart_version else self.settings.agent_full_catalog_results
+
     async def _loop(
         self,
         state: TurnState,
@@ -627,18 +644,21 @@ class GenieAgent:
     ) -> None:
         conversation = list(messages)
         while state.tool_calls < self.settings.agent_max_tool_calls:
-            _condense_catalog(messages, self.settings.agent_full_catalog_results)
+            _condense_catalog(messages, self._full_results(state))
             noted = self._cart_context(context, state)
             text, calls = await self._complete(noted, messages, self.tools, emit, state)
             if not calls:
                 state.text = text
                 break
             messages.append(LLMMessage(role="assistant", text=text, tool_calls=calls))
+            step_failed = False
             for call in calls:
                 spoken = language_rule(state.language)
+                state.step_failed = step_failed
                 result = await self._execute(
                     call, state, user_id=user_id, request_id=request_id, emit=emit
                 )
+                step_failed = step_failed or not result.ok
                 context = context.replace(spoken, language_rule(state.language))
                 payload = llm_payload(call.name, result)
                 messages.append(LLMMessage(role="tool", tool_call=call, tool_result=payload))

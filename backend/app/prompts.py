@@ -105,9 +105,8 @@ PROMPT_TEMPLATE = "\n".join(
         "- When one message asks for food and also to clear, empty or replace the cart (such as "
         '"clear out my cart and get me a dosa"), your first call is a search, never clear_cart. '
         "Once you have a match, call add_to_cart with replace_cart=true and set_quantity=true. "
-        "That removes only other restaurants' dishes, so read the cart it returns and set every "
-        "other old dish to 0 with update_cart_item before preview_order. If nothing matches, keep "
-        "the cart, say that you kept it, and ask what they want to do.",
+        "Together they remove every old dish, so go straight to preview_order. If nothing "
+        "matches, keep the cart, say that you kept it, and ask what they want to do.",
         "- Ask exactly ONE short clarifying question, and call no further tools, only when the "
         "message gives nothing to choose by (no dish, cuisine, meal, diet style or limit), when "
         "it edits a cart that is empty, or when a tool returns RESTAURANT_CONFLICT (ask whether "

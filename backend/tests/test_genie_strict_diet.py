@@ -81,29 +81,41 @@ async def test_a_jain_dish_is_found_before_the_cart_is_replaced(
     assert await _cart_ids(app, harness) == [jain.external_id]
 
 
-async def test_replacing_within_one_restaurant_needs_the_old_dish_removed(
+async def test_replacing_within_one_restaurant_removes_the_old_dish_in_one_call(
     app: FastAPI, catalog: Catalog, eval_user: TokenFactory
 ) -> None:
     kitchen = await catalog.restaurant()
     old = await catalog.dish(kitchen, name="Curd Rice")
     new = await catalog.dish(kitchen, name="Lemon Rice", is_jain=True)
+    side = await catalog.dish(kitchen, name="Papad")
     llm = FakeLLM([[call("add_to_cart", dish_id=old.external_id)], text("Added.")])
     harness = Harness(app, await _user(eval_user, diet="veg"), llm)
     await harness.turn("add curd rice")
-
-    def leftovers(messages: object) -> list[object]:
-        items = last_tool_data(messages)["items"]  # type: ignore[arg-type]
-        assert {item["dish_id"] for item in items} == {old.external_id, new.external_id}
-        return [call("update_cart_item", dish_id=old.external_id, quantity=0)]
-
+    replacing = {"replace_cart": True, "set_quantity": True}
     llm.steps = [
-        [call("add_to_cart", dish_id=new.external_id, replace_cart=True, set_quantity=True)],
-        leftovers,  # type: ignore[list-item]
+        [call("add_to_cart", dish_id=new.external_id, **replacing)],
+        [call("add_to_cart", dish_id=side.external_id, **replacing)],
         text("Replaced."),
     ]
-    await harness.turn("clear out my cart and get me a jain lemon rice")
-    assert await _cart_ids(app, harness) == [new.external_id]
-    assert "removes only other restaurants' dishes" in llm.calls[-1].system
+    events = await harness.turn("clear out my cart and get me a jain lemon rice and papad")
+    assert await _cart_ids(app, harness) == [new.external_id, side.external_id]
+    first = named(events, "tool_result")[0]["data"]
+    assert [item["dish_id"] for item in first["items"]] == [new.external_id]
+
+
+async def test_changing_a_quantity_or_adding_never_removes_other_dishes(
+    app: FastAPI, catalog: Catalog, eval_user: TokenFactory
+) -> None:
+    kitchen = await catalog.restaurant()
+    dishes = [await catalog.dish(kitchen, name=name) for name in ("Curd Rice", "Lemon Rice")]
+    first, second = (dish.external_id for dish in dishes)
+    llm = FakeLLM([[call("add_to_cart", dish_id=first)], text("Added.")])
+    harness = Harness(app, await _user(eval_user, diet="veg"), llm)
+    await harness.turn("add curd rice")
+    for flags in ({"replace_cart": True}, {"set_quantity": True}):
+        llm.steps = [[call("add_to_cart", dish_id=second, quantity=2, **flags)], text("Done.")]
+        await harness.turn("two lemon rice as well")
+        assert await _cart_ids(app, harness) == [first, second]
 
 
 def test_the_prompt_checks_menus_and_searches_before_clearing() -> None:

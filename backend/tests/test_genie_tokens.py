@@ -133,6 +133,26 @@ async def test_older_catalog_results_shrink_but_unread_ones_never_do(
     assert "\n" not in final[1]["summary"]
 
 
+async def test_catalog_results_shrink_once_the_dish_is_added_and_previewed(
+    app: FastAPI, catalog: Catalog, eval_user: TokenFactory
+) -> None:
+    place = await catalog.restaurant()
+    dish = await catalog.dish(place)
+    llm = FakeLLM(
+        steps=[
+            [call("search_restaurants")],
+            [call("get_menu", restaurant_id=place.external_id)],
+            [call("add_to_cart", dish_id=dish.external_id)],
+            [call("preview_order")],
+            text("Order it?"),
+        ]
+    )
+    await Harness(app, await _user(eval_user), llm).turn("get me rice")
+    full = [["data" in item for item in results(sent.messages)] for sent in llm.calls]
+    assert full[2:] == [[True, True], [False, True, True], [False, False, True, True]]
+    assert dish.external_id in results(llm.calls[-1].messages)[1]["summary"]
+
+
 async def test_identical_calls_run_once_until_the_cart_changes(
     app: FastAPI, catalog: Catalog, eval_user: TokenFactory
 ) -> None:

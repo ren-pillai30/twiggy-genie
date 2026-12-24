@@ -1,4 +1,5 @@
 import json
+import uuid
 from typing import Any
 
 import pytest
@@ -8,7 +9,7 @@ from app.llm import LLMError
 from app.logging_config import JsonFormatter
 from tests.conftest import Catalog, TokenFactory
 from tests.fakes import FakeLLM, call, text
-from tests.test_agent import Harness, _user, named
+from tests.test_agent import Harness, _order_count, _user, named
 from tests.test_genie_strict_diet import _cart_ids
 
 
@@ -105,3 +106,39 @@ async def test_each_turn_logs_its_model_time_and_tokens_only(
     assert entry["latency_ms"] >= 0
     assert {"prompt_tokens", "output_tokens", "tool_calls"} <= entry.keys()
     assert "private words" not in json.dumps(entry)
+
+
+async def test_a_failed_add_never_previews_the_old_cart_in_the_same_step(
+    app: FastAPI, catalog: Catalog, eval_user: TokenFactory
+) -> None:
+    harness, llm, _, old = await _with_cart(app, catalog, eval_user)
+    new = await catalog.dish(await catalog.restaurant(), name="Lemon Rice")
+    llm.steps = [
+        [call("add_to_cart", dish_id=new.external_id), call("preview_order")],
+        text("Your cart has another restaurant's food. Replace it?"),
+    ]
+    events = await harness.turn("get me lemon rice")
+    assert [item["code"] for item in named(events, "tool_result")] == [
+        "RESTAURANT_CONFLICT",
+        "PREVIEW_SKIPPED",
+    ]
+    assert named(events, "done")[0]["awaiting_confirmation"] is False
+    llm.steps = [[call("place_order", confirmation_id=str(uuid.uuid4()))], text("Not yet.")]
+    events = await harness.turn("yes")
+    assert named(events, "tool_result")[0]["code"] == "CONFIRMATION_NOT_PENDING"
+    assert await _order_count(app) == 0
+    assert await _cart_ids(app, harness) == [old.external_id]
+
+
+async def test_a_preview_works_in_the_step_after_a_failed_one(
+    app: FastAPI, catalog: Catalog, eval_user: TokenFactory
+) -> None:
+    harness, llm, _, _ = await _with_cart(app, catalog, eval_user)
+    llm.steps = [
+        [call("add_to_cart", dish_id="missing"), call("preview_order")],
+        [call("preview_order")],
+        text("Order it?"),
+    ]
+    events = await harness.turn("add a missing dish and preview")
+    codes = [item["code"] for item in named(events, "tool_result")]
+    assert codes == ["NOT_FOUND", "PREVIEW_SKIPPED", None]
