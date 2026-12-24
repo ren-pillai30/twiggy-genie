@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useReadAloud } from '../hooks/useReadAloud'
 import { useSpeech } from '../hooks/useSpeech'
 import { useLanguage } from '../i18n/context'
 import type { Strings } from '../i18n/strings'
@@ -28,9 +29,11 @@ function activityLabel(activity: GenieActivity, strings: Strings): string {
 interface BubbleProps {
   entry: ChatEntry
   activity: GenieActivity | null
+  reading: boolean
+  onRead: ((id: string, text: string) => void) | null
 }
 
-const Bubble = memo(function Bubble({ entry, activity }: BubbleProps) {
+const Bubble = memo(function Bubble({ entry, activity, reading, onRead }: BubbleProps) {
   const { strings } = useLanguage()
   if (entry.role === 'notice') {
     return (
@@ -45,8 +48,9 @@ const Bubble = memo(function Bubble({ entry, activity }: BubbleProps) {
     )
   }
   const mine = entry.role === 'user'
+  const readLabel = reading ? strings.stopReading : strings.readAloud
   return (
-    <div className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+    <div className={`flex items-end gap-1 ${mine ? 'justify-end' : 'justify-start'}`}>
       <div
         className={`max-w-[85%] break-words px-4 py-2.5 text-[15px] leading-relaxed ${
           mine
@@ -59,6 +63,19 @@ const Bubble = memo(function Bubble({ entry, activity }: BubbleProps) {
           <BouncingDotsLoader compact label={activityLabel(activity, strings)} waking={activity.kind === 'connecting'} />
         )}
       </div>
+      {!mine && onRead && entry.text.trim() && (
+        <button
+          type="button"
+          aria-label={readLabel}
+          title={readLabel}
+          onClick={() => onRead(entry.id, entry.text)}
+          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-strip hover:text-ink ${
+            reading ? 'text-badge' : 'text-muted'
+          }`}
+        >
+          <Icon path={reading ? ICONS.stop : ICONS.speaker} className="h-4 w-4" />
+        </button>
+      )}
     </div>
   )
 })
@@ -73,6 +90,19 @@ export function GeniePane({ entries, streaming, activity, initialDraft, onSend, 
     [],
   )
   const speech = useSpeech(speechLocale, appendTranscript)
+  const { supported: canRead, readingId, toggle: toggleReading, stop: stopReading } = useReadAloud(speechLocale)
+  const streamingReply = streaming ? entries.findLastIndex((entry) => entry.role === 'assistant') : -1
+
+  useEffect(() => {
+    if (streaming) {
+      stopReading()
+    }
+  }, [streaming, stopReading])
+
+  const listen = () => {
+    stopReading()
+    speech.start()
+  }
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight })
@@ -131,7 +161,13 @@ export function GeniePane({ entries, streaming, activity, initialDraft, onSend, 
           </div>
         ) : (
           entries.map((entry, index) => (
-            <Bubble key={entry.id} entry={entry} activity={index === entries.length - 1 ? activity : null} />
+            <Bubble
+              key={entry.id}
+              entry={entry}
+              activity={index === entries.length - 1 ? activity : null}
+              reading={readingId === entry.id}
+              onRead={canRead && index !== streamingReply ? toggleReading : null}
+            />
           ))
         )}
       </div>
@@ -154,7 +190,7 @@ export function GeniePane({ entries, streaming, activity, initialDraft, onSend, 
                 aria-pressed={speech.listening}
                 aria-label={speech.listening ? strings.listening : strings.speak}
                 title={speech.listening ? strings.listening : strings.speak}
-                onClick={speech.listening ? speech.stop : speech.start}
+                onClick={speech.listening ? speech.stop : listen}
                 className={`flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
                   speech.listening ? 'animate-pulse bg-alert-soft text-alert' : 'text-muted hover:bg-strip hover:text-ink'
                 }`}

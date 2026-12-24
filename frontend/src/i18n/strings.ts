@@ -98,6 +98,8 @@ const en = {
   stop: 'Stop',
   listening: 'Listening…',
   speak: 'Speak',
+  readAloud: 'Read reply aloud',
+  stopReading: 'Stop reading',
   genieThinking: 'Genie is thinking…',
   genieSteps: {
     search_restaurants: 'Searching restaurants…',
@@ -371,6 +373,8 @@ const hinglish: Strings = {
   stop: 'Roko',
   listening: 'Sun raha hoon…',
   speak: 'Bolo',
+  readAloud: 'Jawab padhkar sunao',
+  stopReading: 'Padhna band karo',
   genieThinking: 'Genie soch raha hai…',
   genieSteps: {
     search_restaurants: 'Restaurants dhundh raha hai…',
