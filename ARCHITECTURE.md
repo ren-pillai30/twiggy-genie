@@ -333,3 +333,9 @@ stateDiagram-v2
 - **Context:** Hosting, database and models all run on free plans, which sleep, limit connections and cap model use.
 - **Decision:** Keep the pool small and check connections before use. Keep liveness (`/health`) separate from database readiness (`/ready`). Send the model trimmed tool results. Fail over between model providers, and show a Retry button when all of them are exhausted.
 - **Tradeoff:** The first visit is slow after idle time, and Genie's availability depends on daily quotas that code cannot raise. Browsing, cart and checkout work without a model.
+
+### ADR 11 — Hold a cart clear until the turn shows what it was for
+
+- **Context:** For "clear my cart and get me a thali", the model sometimes emptied the cart before finding that no thali existed. Prompt rules made this rarer but could not rule it out.
+- **Decision:** The agent holds `clear_cart` instead of running it. If the turn also looks up food, the old dishes stay until a replacement has been added, and are then removed. If nothing is added, or the turn fails, the cart is unchanged. A message that only asks to empty the cart still empties it at the end of the turn.
+- **Tradeoff:** "Empty my cart and show me dosa places" also keeps the cart, and Genie says so. Losing a cart is worse than asking once more.
