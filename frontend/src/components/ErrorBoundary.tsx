@@ -27,7 +27,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, { failed: boole
         <Button autoFocus className="mt-6" onClick={this.props.onReload ?? (() => window.location.reload())}>
           {strings.crashReload}
         </Button>
-        <a href="/" className="mt-2 px-3 py-2 text-sm font-bold text-brand-deep">
+        <a href="/" className="mt-2 px-3 py-2 text-sm font-bold text-badge">
           {strings.crashHome}
         </a>
       </main>

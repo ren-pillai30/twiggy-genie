@@ -47,7 +47,7 @@ export function LandingPage({ onDestination }: { onDestination: (destination: De
             <button
               type="button"
               onClick={() => open('guest', null)}
-              className="h-11 px-1.5 text-sm font-bold text-ink-strong hover:text-brand max-[359px]:hidden sm:px-3 sm:text-[15px]"
+              className="h-11 px-1.5 text-sm font-bold text-ink-strong hover:text-badge max-[359px]:hidden sm:px-3 sm:text-[15px]"
             >
               {strings.guest}
             </button>

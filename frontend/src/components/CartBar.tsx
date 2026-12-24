@@ -10,7 +10,7 @@ export function CartBar({ cart }: { cart: CartView }) {
       <div className="px-3 py-2.5 sm:px-6">
         <Link
           to="/cart"
-          className="mx-auto flex h-12 max-w-[800px] items-center justify-between gap-3 rounded-xl bg-veg px-4 text-white transition-transform active:scale-[0.98]"
+          className="mx-auto flex h-12 max-w-[800px] items-center justify-between gap-3 rounded-xl bg-veg-fill px-4 text-white transition-transform active:scale-[0.98]"
         >
           <span className="truncate text-sm font-bold tabular-nums">
             {cart.item_count} {cart.item_count === 1 ? strings.item : strings.items}{' '}

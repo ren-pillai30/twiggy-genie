@@ -28,7 +28,7 @@ export function MenuSearch({ search, sort, onSearch, onSort }: SearchProps) {
           maxLength={100}
           onChange={(event) => onSearch(event.target.value)}
           placeholder={strings.menuSearch}
-          className="h-11 w-full rounded-xl bg-strip pl-10 pr-3 text-base font-medium text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-brand sm:text-[15px]"
+          className="h-11 w-full rounded-xl bg-strip pl-10 pr-3 text-base font-medium text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-badge sm:text-[15px]"
         />
         <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted">
           <Icon path={ICONS.search} className="h-4 w-4" />

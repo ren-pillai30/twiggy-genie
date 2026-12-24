@@ -37,7 +37,7 @@ const Bubble = memo(function Bubble({ entry, activity }: BubbleProps) {
       <p
         role={entry.tone === 'error' ? 'alert' : 'status'}
         className={`mx-auto max-w-[90%] rounded-xl px-3.5 py-2 text-center text-[13px] font-medium ${
-          entry.tone === 'error' ? 'bg-alert-soft text-alert' : 'bg-veg-soft text-veg'
+          entry.tone === 'error' ? 'bg-alert-soft text-alert' : 'bg-veg-soft text-veg-ink'
         }`}
       >
         {entry.text}
@@ -109,7 +109,15 @@ export function GeniePane({ entries, streaming, activity, initialDraft, onSend, 
         </div>
         <LanguageToggle compact className="lg:hidden" />
       </header>
-      <div ref={scroller} className="min-h-0 flex-auto space-y-3 overflow-y-auto px-5 py-5" aria-live="polite">
+      <div
+        ref={scroller}
+        role="log"
+        aria-label={strings.askGenie}
+        aria-live="polite"
+        aria-busy={streaming && activity === null}
+        tabIndex={0}
+        className="focus-inset min-h-0 flex-auto space-y-3 overflow-y-auto px-5 py-5"
+      >
         {entries.length === 0 ? (
           <div className="space-y-5 pt-4">
             <p className="max-w-md text-[17px] font-semibold leading-snug text-ink">{strings.emptyChat}</p>
@@ -128,7 +136,7 @@ export function GeniePane({ entries, streaming, activity, initialDraft, onSend, 
         )}
       </div>
       <form onSubmit={submit} className="border-t border-line p-4">
-        <div className="flex items-end gap-2 rounded-2xl border border-edge px-3 py-2 focus-within:border-brand">
+        <div className="flex items-end gap-2 rounded-2xl border border-edge px-3 py-2 focus-within:border-badge focus-within:ring-1 focus-within:ring-badge">
           <textarea
             value={draft}
             onChange={(event) => setDraft(event.target.value.slice(0, MAX_CHARS))}

@@ -178,7 +178,7 @@ export function DiscoverPage({ token, user, onCart }: DiscoverPageProps) {
           maxLength={SEARCH_MAX_CHARS}
           onChange={(event) => changeSearch(event.target.value)}
           placeholder={strings.searchPlaceholder}
-          className="h-11 w-full rounded-xl border border-edge bg-canvas pl-4 pr-12 text-base font-medium text-ink placeholder:text-faint focus:border-brand focus:outline-none sm:text-[15px]"
+          className="h-11 w-full rounded-xl border border-edge bg-canvas pl-4 pr-12 text-base font-medium text-ink placeholder:text-faint focus:border-badge focus:outline-none focus:ring-1 focus:ring-badge sm:text-[15px]"
         />
         <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-muted">
           <Icon path={ICONS.search} />
@@ -204,7 +204,7 @@ export function DiscoverPage({ token, user, onCart }: DiscoverPageProps) {
           <select
             value={sort}
             onChange={(event) => setSort(event.target.value as Sort)}
-            className={`h-full appearance-none rounded-full border py-2 pl-3.5 pr-8 text-sm font-medium text-ink transition-[background-color,border-color] duration-[120ms] focus:outline-none ${
+            className={`h-full appearance-none rounded-full border py-2 pl-3.5 pr-8 text-sm font-medium text-ink transition-[background-color,border-color] duration-[120ms] focus-inset ${
               sort === 'relevance' ? 'border-edge bg-canvas' : 'border-ink bg-strip'
             }`}
           >

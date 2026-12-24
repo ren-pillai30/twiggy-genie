@@ -9,10 +9,10 @@ interface QuantityStepperProps {
 
 export function QuantityStepper({ name, quantity, max, disabled, onChange, compact = false }: QuantityStepperProps) {
   const size = compact ? 'h-9 w-[92px] text-sm' : 'h-10 w-[112px] text-base shadow-[var(--shadow-add)]'
-  const button = 'flex h-full flex-1 items-center justify-center hover:bg-veg-soft disabled:text-faint'
+  const button = 'focus-inset flex h-full flex-1 items-center justify-center hover:bg-veg-soft disabled:text-faint'
   return (
     <div
-      className={`inline-flex shrink-0 items-center overflow-hidden rounded-lg border border-line bg-canvas font-extrabold text-veg ${size}`}
+      className={`inline-flex shrink-0 items-center overflow-hidden rounded-lg border border-line bg-canvas font-extrabold text-veg-ink ${size}`}
     >
       <button
         type="button"

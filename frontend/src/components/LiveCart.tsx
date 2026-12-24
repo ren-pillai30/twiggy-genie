@@ -14,7 +14,7 @@ function BudgetMeter({ total, budget }: { total: number; budget: number | null }
   const { strings } = useLanguage()
   if (budget === null || budget <= 0) {
     return (
-      <Link to="/profile" className="text-[13px] font-bold text-brand-deep hover:underline">
+      <Link to="/profile" className="text-[13px] font-bold text-badge hover:underline">
         {strings.setBudget}
       </Link>
     )
@@ -60,7 +60,7 @@ function HighValueBadge({ cart }: { cart: CartView }) {
     <p
       role="status"
       className={`rounded-lg px-3 py-2 text-[13px] font-semibold leading-snug ${
-        over ? 'bg-alert-soft text-alert' : 'bg-brand-soft text-brand-deep'
+        over ? 'bg-alert-soft text-alert' : 'bg-brand-soft text-badge'
       }`}
     >
       {over ? strings.aboveHighValue : strings.nearHighValue}

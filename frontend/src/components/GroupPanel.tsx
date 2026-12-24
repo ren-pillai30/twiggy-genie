@@ -52,7 +52,7 @@ export function GroupPanel({ token, controls, restaurantId, restaurantName, onEr
           ) : (
             <p className="text-sm text-muted">
               {strings.groupHint}{' '}
-              <Link to="/" className="font-bold text-brand">
+              <Link to="/" className="font-bold text-badge">
                 {strings.continueBrowsing}
               </Link>
             </p>

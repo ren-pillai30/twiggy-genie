@@ -68,9 +68,10 @@ export function CitySwitcher({ user }: { user: UserOut }) {
       <button
         type="button"
         aria-haspopup="dialog"
+        aria-label={`${strings.changeCity}: ${user.city ?? strings.anywhere}`}
         title={strings.changeCity}
         onClick={() => setOpen(true)}
-        className="flex h-11 min-w-0 items-center gap-1 rounded-lg px-1.5 text-[13px] font-bold text-ink-strong sm:text-sm hover:text-brand"
+        className="flex h-11 min-w-0 items-center gap-1 rounded-lg px-1.5 text-[13px] font-bold text-ink-strong sm:text-sm hover:text-badge"
       >
         <Icon path={ICONS.pin} className="hidden h-4 w-4 text-brand sm:block" />
         <span className="truncate">{user.city ?? strings.anywhere}</span>

@@ -14,7 +14,7 @@ export function ThemeToggle({ showLabel = false, className = '' }: { showLabel?:
       aria-label={label}
       title={label}
       onClick={() => setTheme(next)}
-      className={`flex shrink-0 items-center text-ink hover:text-brand ${className}`}
+      className={`flex shrink-0 items-center text-ink hover:text-badge ${className}`}
     >
       <Icon path={next === 'dark' ? ICONS.moon : ICONS.sun} />
       {showLabel && label}

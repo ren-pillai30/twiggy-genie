@@ -10,16 +10,20 @@
   --color-ink: #282c3f;
   --color-ink-strong: #1b1e24;
   --color-muted: #686b78;
-  --color-faint: #93959f;
+  --color-faint: #6f727e;
   --color-brand: #fc8019;
+  --color-on-brand: #1b1e24;
   --color-brand-deep: #e46d07;
   --color-brand-soft: #fff3e9;
   --color-hero: #ff5200;
   --color-badge: #b23800;
   --color-veg: #1ba672;
+  --color-veg-ink: #117350;
+  --color-veg-fill: #13805a;
   --color-fresh: #48c479;
   --color-veg-soft: #e9f7f1;
-  --color-alert: #e43b4f;
+  --color-alert: #c9243a;
+  --color-alert-fill: #c9243a;
   --color-alert-soft: #fdecee;
   --font-sans: 'Plus Jakarta Sans', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Consolas, monospace;
@@ -59,6 +63,7 @@
     --color-brand-deep: #f0790f;
     --color-brand-soft: #38230f;
     --color-badge: #ffab70;
+    --color-veg-ink: #3cc48f;
     --color-veg-soft: #12302a;
     --color-alert: #f25567;
     --color-alert-soft: #3a1b21;
@@ -82,7 +87,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-brand);
+    outline: 2px solid var(--color-badge);
     outline-offset: 2px;
   }
 
@@ -97,6 +102,12 @@
 
   &::-webkit-scrollbar {
     display: none;
+  }
+}
+
+@utility focus-inset {
+  &:focus-visible {
+    outline-offset: -2px;
   }
 }
 

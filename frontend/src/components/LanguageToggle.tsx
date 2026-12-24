@@ -21,11 +21,11 @@ export function LanguageToggle({ compact = false, className = '' }: { compact?: 
             key={value}
             type="button"
             aria-pressed={active}
-            aria-label={label}
+            aria-label={compact ? `${short}: ${label}` : label}
             title={label}
             onClick={() => setLanguage(value)}
             className={`h-8 rounded-full px-3 text-[13px] font-bold transition-colors ${
-              active ? 'bg-brand text-white' : 'text-muted hover:text-ink'
+              active ? 'bg-brand text-on-brand' : 'text-muted hover:text-ink'
             }`}
           >
             {compact ? short : label}

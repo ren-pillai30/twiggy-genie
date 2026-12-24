@@ -25,14 +25,14 @@ export function Toast({ notice }: { notice: ChatEntry | null }) {
       <div
         role={error ? 'alert' : 'status'}
         className={`pointer-events-auto flex max-w-[560px] items-center gap-4 rounded-xl px-4 py-3 text-sm font-semibold text-white shadow-[var(--shadow-card)] ${
-          error ? 'bg-alert' : 'bg-inverse'
+          error ? 'bg-alert-fill' : 'bg-inverse'
         }`}
       >
         <span>{notice.text}</span>
         <button
           type="button"
           onClick={() => setDismissed(notice.id)}
-          className="shrink-0 text-xs font-extrabold uppercase tracking-wide opacity-80 hover:opacity-100"
+          className="shrink-0 text-xs font-extrabold uppercase tracking-wide hover:underline"
         >
           OK
         </button>

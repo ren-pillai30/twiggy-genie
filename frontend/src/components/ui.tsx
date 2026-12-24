@@ -4,11 +4,11 @@ type Variant = 'primary' | 'outline' | 'ghost' | 'add'
 
 const VARIANTS: Record<Variant, string> = {
   primary:
-    'rounded-xl bg-brand px-4 py-2.5 text-white hover:bg-brand-deep disabled:bg-edge disabled:text-white',
+    'rounded-xl bg-brand px-4 py-2.5 text-on-brand hover:bg-brand-deep disabled:bg-edge disabled:text-white',
   outline:
     'rounded-xl border border-edge bg-canvas px-4 py-2.5 text-ink hover:border-ink disabled:border-line disabled:text-faint',
-  ghost: 'rounded-lg px-3 py-2 text-muted hover:text-brand disabled:text-faint',
-  add: 'rounded-lg border border-line bg-canvas px-6 py-2 font-extrabold uppercase text-veg shadow-[var(--shadow-add)] hover:bg-strip disabled:text-faint disabled:shadow-none',
+  ghost: 'rounded-lg px-3 py-2 text-muted hover:text-badge disabled:text-faint',
+  add: 'rounded-lg border border-line bg-canvas px-6 py-2 font-extrabold uppercase text-veg-ink shadow-[var(--shadow-add)] hover:bg-strip disabled:text-faint disabled:shadow-none',
 }
 
 export function Button({
@@ -34,7 +34,7 @@ export function Chip({
     <button
       type="button"
       aria-pressed={active}
-      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-2 text-sm font-medium transition-[color,background-color,border-color,transform] duration-[120ms] ease-[var(--ease-snap)] active:scale-95 ${
+      className={`focus-inset inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-2 text-sm font-medium transition-[color,background-color,border-color,transform] duration-[120ms] ease-[var(--ease-snap)] active:scale-95 ${
         active
           ? 'border-ink bg-strip text-ink-strong'
           : 'border-edge bg-canvas text-ink hover:border-muted'
@@ -67,7 +67,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 }
 
 export const inputClass =
-  'w-full rounded-xl border border-edge bg-canvas px-3.5 py-2.5 text-base text-ink placeholder:text-faint focus:border-brand focus:outline-none sm:text-sm'
+  'w-full rounded-xl border border-edge bg-canvas px-3.5 py-2.5 text-base text-ink placeholder:text-faint focus:border-badge focus:outline-none focus:ring-1 focus:ring-badge sm:text-sm'
 
 export function DietMark({ dietType }: { dietType: string }) {
   const veg = dietType === 'veg'

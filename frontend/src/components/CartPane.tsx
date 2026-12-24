@@ -66,7 +66,7 @@ export function CartPane({
           <p className="mt-5 text-lg font-bold text-ink-strong">{strings.emptyCart}</p>
           <Link
             to="/"
-            className="mt-5 rounded-xl bg-brand px-5 py-2.5 text-sm font-bold uppercase tracking-wide text-white hover:bg-brand-deep"
+            className="mt-5 rounded-xl bg-brand px-5 py-2.5 text-sm font-bold uppercase tracking-wide text-on-brand hover:bg-brand-deep"
           >
             {strings.continueBrowsing}
           </Link>
@@ -81,7 +81,7 @@ export function CartPane({
               {cart?.restaurant_id ? (
                 <Link
                   to={`/restaurants/${encodeURIComponent(cart.restaurant_id)}`}
-                  className="block truncate text-[17px] font-bold text-ink-strong hover:text-brand"
+                  className="block truncate text-[17px] font-bold text-ink-strong hover:text-badge"
                 >
                   {cart.restaurant_name}
                 </Link>
@@ -130,7 +130,7 @@ export function CartPane({
                   ))}
                 </div>
                 {swaps.note?.dishId === item.dish_id && (
-                  <p role="status" className={`w-full pl-7 text-xs font-semibold ${swaps.note.failed ? 'text-muted' : 'text-veg'}`}>
+                  <p role="status" className={`w-full pl-7 text-xs font-semibold ${swaps.note.failed ? 'text-muted' : 'text-veg-ink'}`}>
                     {swaps.note.text}
                   </p>
                 )}

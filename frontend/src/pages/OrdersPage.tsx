@@ -21,7 +21,7 @@ function statusTone(status: OrderStatus): string {
   if (status === 'CANCELLED') {
     return 'bg-alert-soft text-alert'
   }
-  return status === 'DELIVERED' ? 'bg-veg-soft text-veg' : 'bg-brand-soft text-brand-deep'
+  return status === 'DELIVERED' ? 'bg-veg-soft text-veg-ink' : 'bg-brand-soft text-badge'
 }
 
 interface OrderRowProps {
@@ -43,7 +43,7 @@ function OrderRow({ token, order, panel, onPanel, onStatus, reordering }: OrderR
         type="button"
         aria-expanded={panel === 'bill'}
         onClick={() => toggle('bill')}
-        className="block w-full px-4 pt-4 text-left sm:px-5"
+        className="focus-inset block w-full px-4 pt-4 text-left sm:px-5"
       >
         <span className="flex items-start justify-between gap-3">
           <span className="min-w-0">
@@ -106,7 +106,7 @@ function EmptyOrders() {
       <p className="mt-5 text-lg font-bold text-ink-strong">{strings.noOrders}</p>
       <p className="mt-1 text-sm text-muted">{strings.noOrdersHint}</p>
       <div className="mt-5 flex flex-wrap justify-center gap-3">
-        <Link to="/" className={`${LINK} bg-brand text-white hover:bg-brand-deep`}>
+        <Link to="/" className={`${LINK} bg-brand text-on-brand hover:bg-brand-deep`}>
           {strings.explore}
         </Link>
         <Link to="/genie" className={`${LINK} border border-edge text-ink hover:border-ink`}>

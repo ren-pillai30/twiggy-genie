@@ -22,7 +22,7 @@ export function CategoryIndex({ sections, active, onSelect }: CategoryNavProps) 
                 aria-current={current ? 'true' : undefined}
                 onClick={() => onSelect(section.id)}
                 className={`relative flex w-full items-center justify-between gap-2 rounded-r-lg py-2.5 pl-4 pr-2 text-left text-sm transition-colors ${
-                  current ? 'bg-brand-soft font-bold text-brand-deep' : 'font-medium text-ink hover:text-brand'
+                  current ? 'bg-brand-soft font-bold text-badge' : 'font-medium text-ink hover:text-badge'
                 }`}
               >
                 <span
@@ -69,7 +69,7 @@ export function CategoryStrip({ sections, active, onSelect }: CategoryNavProps) 
               aria-current={current ? 'true' : undefined}
               onClick={() => onSelect(section.id)}
               className={`h-9 shrink-0 whitespace-nowrap rounded-full border px-3.5 text-[13px] font-semibold tabular-nums transition-colors ${
-                current ? 'border-brand bg-brand-soft text-brand-deep' : 'border-line bg-canvas text-ink'
+                current ? 'border-brand bg-brand-soft text-badge' : 'border-line bg-canvas text-ink'
               }`}
             >
               {section.name} ({section.dishes.length})

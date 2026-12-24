@@ -157,7 +157,7 @@ export function MenuPage({ token, user, cart, cartLoading, genieBusy, onCart, on
           <Button variant="outline" onClick={() => setAttempt((count) => count + 1)}>
             {strings.retry}
           </Button>
-          <Link to="/" className="inline-flex items-center px-3 text-sm font-bold text-brand-deep">
+          <Link to="/" className="inline-flex items-center px-3 text-sm font-bold text-badge">
             {strings.continueBrowsing}
           </Link>
         </div>
@@ -255,7 +255,7 @@ export function MenuPage({ token, user, cart, cartLoading, genieBusy, onCart, on
               }
             />
             {blockedCount > 0 && (
-              <p className="mt-3 rounded-xl bg-brand-soft px-4 py-2.5 text-[13px] font-semibold text-brand-deep tabular-nums lg:hidden">
+              <p className="mt-3 rounded-xl bg-brand-soft px-4 py-2.5 text-[13px] font-semibold text-badge tabular-nums lg:hidden">
                 {blockedCount} {strings.blockedOnMenu}
               </p>
             )}

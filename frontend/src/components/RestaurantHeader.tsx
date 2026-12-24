@@ -29,7 +29,7 @@ export function RestaurantHeader({ restaurant, onAskGenie }: RestaurantHeaderPro
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <p className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-base font-extrabold text-veg tabular-nums">
+          <p className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-base font-extrabold text-veg-ink tabular-nums">
             <StarIcon className="h-4 w-4" />
             {restaurant.rating.toFixed(1)}
           </p>
@@ -42,7 +42,7 @@ export function RestaurantHeader({ restaurant, onAskGenie }: RestaurantHeaderPro
           {restaurant.eta_minutes} {strings.minutes}
         </span>
         {restaurant.distance_km !== null && <span>{restaurant.distance_km.toFixed(1)} km</span>}
-        <span className={closed ? 'text-alert' : 'text-veg'}>
+        <span className={closed ? 'text-alert' : 'text-veg-ink'}>
           {closed ? closedLabel(restaurant.opens_at, strings.opensAt, strings.closed) : `${strings.openNow}${hours}`}
         </span>
       </p>

@@ -28,7 +28,7 @@ const BAR_ITEM =
 const DRAWER_ITEM = 'flex h-12 w-full items-center gap-3 rounded-lg px-3 text-[15px] font-semibold hover:bg-strip'
 
 function tone(isActive: boolean): string {
-  return isActive ? 'text-brand' : 'text-ink hover:text-brand'
+  return isActive ? 'text-badge' : 'text-ink hover:text-badge'
 }
 
 function NavDrawer({ children, onClose }: { children: ReactNode; onClose: () => void }) {
@@ -110,7 +110,7 @@ export function AppHeader({ user, cartCount, onLogout }: AppHeaderProps) {
               {cartCount > 0 && (
                 <span
                   key={cartCount}
-                  className="animate-pop absolute -right-2 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-veg px-1 text-[11px] font-extrabold text-white tabular-nums"
+                  className="animate-pop absolute -right-2 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-veg-fill px-1 text-[11px] font-extrabold text-white tabular-nums"
                 >
                   {cartCount}
                 </span>

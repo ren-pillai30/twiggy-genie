@@ -47,10 +47,10 @@ export function DishRow({
           <div className="flex flex-wrap items-center gap-2">
             <DietMark dietType={dietType} />
             {isJain && (
-              <span className="rounded bg-veg-soft px-1.5 py-px text-[11px] font-bold text-veg">Jain</span>
+              <span className="rounded bg-veg-soft px-1.5 py-px text-[11px] font-bold text-veg-ink">Jain</span>
             )}
             {topRated && (
-              <span className="rounded bg-brand-soft px-1.5 py-px text-[11px] font-bold text-brand-deep">
+              <span className="rounded bg-brand-soft px-1.5 py-px text-[11px] font-bold text-badge">
                 {strings.topRatedTag}
               </span>
             )}
@@ -60,7 +60,7 @@ export function DishRow({
           {(rating !== null || meta || spicy) && (
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] font-semibold text-muted tabular-nums">
               {rating !== null && (
-                <span className="flex items-center gap-1.5 text-veg">
+                <span className="flex items-center gap-1.5 text-veg-ink">
                   <StarIcon className="h-3.5 w-3.5" />
                   {rating.toFixed(1)}
                 </span>

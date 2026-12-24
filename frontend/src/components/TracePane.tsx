@@ -86,6 +86,9 @@ export function OrderTracker({ token, initial, onStatus }: TrackerProps) {
 
   return (
     <div className="space-y-4">
+      <p role="status" aria-live="polite" className="sr-only">
+        {`${strings.tracker}: ${statusLabel(current.status)}`}
+      </p>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate text-base font-bold text-ink-strong">{current.restaurant_name}</p>
@@ -95,7 +98,7 @@ export function OrderTracker({ token, initial, onStatus }: TrackerProps) {
         </div>
         <span
           className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ${
-            live ? 'bg-veg-soft text-veg' : current.status === 'CANCELLED' ? 'bg-alert-soft text-alert' : 'bg-strip text-muted'
+            live ? 'bg-veg-soft text-veg-ink' : current.status === 'CANCELLED' ? 'bg-alert-soft text-alert' : 'bg-strip text-muted'
           }`}
         >
           {live ? 'Live' : statusLabel(current.status)}

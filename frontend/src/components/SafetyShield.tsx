@@ -28,7 +28,7 @@ export function SafetyShield({ token, user }: { token: string; user: UserOut }) 
       aria-label={strings.safetyShield}
       className="mb-4 flex items-start gap-3 rounded-2xl border border-line bg-veg-soft p-4 text-sm"
     >
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-canvas text-veg">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-canvas text-veg-ink">
         <Icon path={ICONS.shield} />
       </span>
       <div className="min-w-0">
