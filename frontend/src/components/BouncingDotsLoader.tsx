@@ -42,7 +42,7 @@ export function BouncingDotsLoader({
         </div>
       </div>
       {message && (
-        <p className={`max-w-[300px] text-center font-medium text-muted ${compact ? 'text-xs' : 'text-sm'}`}>
+        <p className={`max-w-[300px] text-center font-medium text-muted ${compact ? 'text-xs' : 'text-sm'} ${label ? 'animate-status' : ''}`}>
           {message}
         </p>
       )}

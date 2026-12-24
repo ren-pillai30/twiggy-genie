@@ -9,6 +9,7 @@ import type { TraceEntry } from '../state/genie'
 import { DeliveryNote } from './DeliveryNoteField'
 import { OrderBill } from './OrderBill'
 import { RouteLine } from './RouteLine'
+import { StageLabel } from './StageLabel'
 import { Button, SectionTitle } from './ui'
 
 const COUNT = new Intl.NumberFormat('en-IN')
@@ -21,11 +22,11 @@ const STATUS_DOT: Record<TraceEntry['status'], string> = {
 
 function TraceRow({ entry }: { entry: TraceEntry }) {
   return (
-    <li className="space-y-1 py-3">
+    <li className="animate-rise space-y-1 py-3">
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-2 text-sm font-semibold text-ink">
           <span aria-hidden="true" className={`h-2 w-2 rounded-full ${STATUS_DOT[entry.status]}`} />
-          <span className="font-mono">{entry.name}</span>
+          <span className={`font-mono ${entry.status === 'running' ? 'animate-status' : ''}`}>{entry.name}</span>
           <span className="sr-only">{entry.status}</span>
         </span>
         <span className="text-[11px] font-medium text-faint tabular-nums">
@@ -101,7 +102,7 @@ export function OrderTracker({ token, initial, onStatus }: TrackerProps) {
             live ? 'bg-veg-soft text-veg-ink' : current.status === 'CANCELLED' ? 'bg-alert-soft text-alert' : 'bg-strip text-muted'
           }`}
         >
-          {live ? 'Live' : statusLabel(current.status)}
+          <StageLabel text={live ? 'Live' : statusLabel(current.status)} />
         </span>
       </div>
       <RouteLine status={current.status} reached={[...reached.keys()]} />
@@ -118,7 +119,7 @@ export function OrderTracker({ token, initial, onStatus }: TrackerProps) {
                   at ? (cancelled ? 'border-alert bg-alert' : 'border-veg bg-veg') : 'border-edge bg-canvas'
                 }`}
               />
-              <span className="flex-1">{statusLabel(step)}</span>
+              <StageLabel className="flex-1" text={statusLabel(step)} stage={at ? 'reached' : 'waiting'} />
               <span className="text-[11px] tabular-nums">{at ? clock(at) : ''}</span>
             </li>
           )

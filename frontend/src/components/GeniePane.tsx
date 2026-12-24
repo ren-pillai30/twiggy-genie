@@ -39,7 +39,7 @@ const Bubble = memo(function Bubble({ entry, activity, reading, onRead }: Bubble
     return (
       <p
         role={entry.tone === 'error' ? 'alert' : 'status'}
-        className={`mx-auto max-w-[90%] rounded-xl px-3.5 py-2 text-center text-[13px] font-medium ${
+        className={`animate-rise mx-auto max-w-[90%] rounded-xl px-3.5 py-2 text-center text-[13px] font-medium ${
           entry.tone === 'error' ? 'bg-alert-soft text-alert' : 'bg-veg-soft text-veg-ink'
         }`}
       >
@@ -50,7 +50,7 @@ const Bubble = memo(function Bubble({ entry, activity, reading, onRead }: Bubble
   const mine = entry.role === 'user'
   const readLabel = reading ? strings.stopReading : strings.readAloud
   return (
-    <div className={`flex items-end gap-1 ${mine ? 'justify-end' : 'justify-start'}`}>
+    <div className={`animate-rise flex items-end gap-1 ${mine ? 'justify-end' : 'justify-start'}`}>
       <div
         className={`max-w-[85%] break-words px-4 py-2.5 text-[15px] leading-relaxed ${
           mine
@@ -150,10 +150,10 @@ export function GeniePane({ entries, streaming, activity, initialDraft, onSend, 
       >
         {entries.length === 0 ? (
           <div className="space-y-5 pt-4">
-            <p className="max-w-md text-[17px] font-semibold leading-snug text-ink">{strings.emptyChat}</p>
-            <div className="flex flex-wrap gap-2">
-              {strings.suggestions.map((suggestion) => (
-                <Chip key={suggestion} active={false} onClick={() => onSend(suggestion)}>
+            <p className="animate-rise max-w-md text-[17px] font-semibold leading-snug text-ink">{strings.emptyChat}</p>
+            <div className="stagger-rise flex flex-wrap gap-2">
+              {strings.suggestions.map((suggestion, index) => (
+                <Chip key={index} active={false} onClick={() => onSend(suggestion)}>
                   {suggestion}
                 </Chip>
               ))}

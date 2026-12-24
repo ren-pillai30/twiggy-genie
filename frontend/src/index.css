@@ -173,6 +173,56 @@
   animation: pop 160ms var(--ease-snap) both;
 }
 
+@keyframes stage-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes stage-out {
+  to {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes status {
+  50% {
+    opacity: 0.65;
+  }
+}
+
+@utility animate-stage-in {
+  animation: stage-in 200ms ease-out backwards;
+}
+
+@utility animate-stage-out {
+  animation: stage-out 200ms ease-out both;
+}
+
+@utility animate-status {
+  animation: status 1600ms ease-in-out infinite;
+}
+
+@utility stagger-rise {
+  & > * {
+    animation: rise 200ms ease-out backwards;
+  }
+
+  & > :nth-child(2) {
+    animation-delay: 60ms;
+  }
+
+  & > :nth-child(3) {
+    animation-delay: 120ms;
+  }
+
+  & > :nth-child(n + 4) {
+    animation-delay: 180ms;
+  }
+}
+
 @keyframes ride {
   50% {
     transform: translateY(-1.5px);
@@ -200,6 +250,17 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .animate-rise,
+  .animate-stage-in,
+  .animate-status,
+  .stagger-rise > * {
+    animation: none !important;
+  }
+
+  .animate-stage-out {
+    display: none;
+  }
+
   *,
   ::before,
   ::after {
