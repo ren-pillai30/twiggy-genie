@@ -42,7 +42,7 @@ it('removes the QR once the order is cancelled', () => {
   expect(screen.queryByRole('link')).toBeNull()
 })
 
-it('opens the test payment page without signing in', () => {
+it('opens the test payment page without signing in', async () => {
   render(
     <MemoryRouter initialEntries={['/pay/1a2b3c4d']}>
       <LanguageProvider>
@@ -52,6 +52,6 @@ it('opens the test payment page without signing in', () => {
       </LanguageProvider>
     </MemoryRouter>,
   )
-  expect(screen.getByRole('heading').textContent).toBe('This is a test to pay using UPI')
+  expect((await screen.findByRole('heading')).textContent).toBe('This is a test to pay using UPI')
   expect(screen.getByText(/#1a2b3c4d/)).toBeTruthy()
 })

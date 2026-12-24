@@ -74,11 +74,11 @@ export function MenuPage({ token, user, cart, cartLoading, genieBusy, onCart, on
       .then((response) => setLoaded({ key: loadKey, menu: response, error: null }))
       .catch((caught: unknown) => {
         if (!abort.signal.aborted) {
-          setLoaded({ key: loadKey, menu: null, error: describeError(caught, strings.loadFailed) })
+          setLoaded({ key: loadKey, menu: null, error: describeError(caught, '') })
         }
       })
     return () => abort.abort()
-  }, [token, restaurantId, loadKey, strings.loadFailed])
+  }, [token, restaurantId, loadKey])
 
   const quantities = useMemo(
     () => new Map((cart?.items ?? []).map((line) => [line.dish_id, line.quantity])),
@@ -149,10 +149,10 @@ export function MenuPage({ token, user, cart, cartLoading, genieBusy, onCart, on
     setFilters(NO_FILTERS)
   }
 
-  if (loadError) {
+  if (loadError !== null) {
     return (
       <div className="mx-auto max-w-[800px] space-y-3 px-4 pt-10 sm:px-6">
-        <Notice tone="error">{loadError}</Notice>
+        <Notice tone="error">{loadError || strings.loadFailed}</Notice>
         <div className="flex gap-3">
           <Button variant="outline" onClick={() => setAttempt((count) => count + 1)}>
             {strings.retry}

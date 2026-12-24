@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useSpeech } from '../hooks/useSpeech'
 import { useLanguage } from '../i18n/context'
-import type { ChatEntry } from '../state/genie'
+import type { Strings } from '../i18n/strings'
+import type { ChatEntry, GenieActivity } from '../state/genie'
 import { BouncingDotsLoader } from './BouncingDotsLoader'
 import { ICONS } from './icons'
 import { LanguageToggle } from './LanguageToggle'
@@ -13,12 +14,24 @@ const MAX_CHARS = 1000
 interface GeniePaneProps {
   entries: ChatEntry[]
   streaming: boolean
+  activity: GenieActivity | null
   initialDraft: string
   onSend: (message: string) => void
   onStop: () => void
 }
 
-function Bubble({ entry }: { entry: ChatEntry }) {
+function activityLabel(activity: GenieActivity, strings: Strings): string {
+  const labels: Readonly<Record<string, string>> = strings.genieSteps
+  return (activity.kind === 'tool' && labels[activity.name]) || strings.genieThinking
+}
+
+interface BubbleProps {
+  entry: ChatEntry
+  activity: GenieActivity | null
+}
+
+const Bubble = memo(function Bubble({ entry, activity }: BubbleProps) {
+  const { strings } = useLanguage()
   if (entry.role === 'notice') {
     return (
       <p
@@ -41,13 +54,16 @@ function Bubble({ entry }: { entry: ChatEntry }) {
             : 'rounded-2xl rounded-bl-md bg-strip text-ink'
         }`}
       >
-        {!entry.text ? <BouncingDotsLoader compact /> : mine ? entry.text : <Markdown text={entry.text} />}
+        {mine ? entry.text : entry.text && <Markdown text={entry.text} />}
+        {!mine && activity && (
+          <BouncingDotsLoader compact label={activityLabel(activity, strings)} waking={activity.kind === 'connecting'} />
+        )}
       </div>
     </div>
   )
-}
+})
 
-export function GeniePane({ entries, streaming, initialDraft, onSend, onStop }: GeniePaneProps) {
+export function GeniePane({ entries, streaming, activity, initialDraft, onSend, onStop }: GeniePaneProps) {
   const { strings, speechLocale } = useLanguage()
   const [draft, setDraft] = useState(initialDraft.slice(0, MAX_CHARS))
   const scroller = useRef<HTMLDivElement>(null)
@@ -60,7 +76,7 @@ export function GeniePane({ entries, streaming, initialDraft, onSend, onStop }: 
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight })
-  }, [entries])
+  }, [entries, activity])
 
   const submit = (event?: FormEvent) => {
     event?.preventDefault()
@@ -106,7 +122,9 @@ export function GeniePane({ entries, streaming, initialDraft, onSend, onStop }: 
             </div>
           </div>
         ) : (
-          entries.map((entry) => <Bubble key={entry.id} entry={entry} />)
+          entries.map((entry, index) => (
+            <Bubble key={entry.id} entry={entry} activity={index === entries.length - 1 ? activity : null} />
+          ))
         )}
       </div>
       <form onSubmit={submit} className="border-t border-line p-4">

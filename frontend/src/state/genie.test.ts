@@ -49,6 +49,21 @@ describe('genieReducer', () => {
     ])
   })
 
+  it('reports what Genie is doing until the reply starts', () => {
+    const call: ChatEvent = { type: 'tool_call', data: { id: 't1', name: 'get_menu', args: {} } }
+    const result: ChatEvent = {
+      type: 'tool_result',
+      data: { id: 't1', name: 'get_menu', ok: true, data: null, code: null, message: null, details: null },
+    }
+    const session: ChatEvent = { type: 'session', data: { session_id: 's1' } }
+    expect(run([]).activity).toEqual({ kind: 'connecting' })
+    expect(run([session]).activity).toEqual({ kind: 'thinking' })
+    expect(run([session, call]).activity).toEqual({ kind: 'tool', name: 'get_menu' })
+    expect(run([session, call, result]).activity).toEqual({ kind: 'thinking' })
+    expect(run([session, call, result, { type: 'token', data: { text: 'Hi' } }]).activity).toBeNull()
+    expect(genieReducer(run([session, call]), { type: 'stream_end' }).activity).toBeNull()
+  })
+
   it('traces tool calls with duration and errors', () => {
     const state = run([
       { type: 'tool_call', data: { id: 't1', name: 'add_to_cart', args: { dish_id: 'd1' } } },

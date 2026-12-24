@@ -140,16 +140,20 @@ export function useGenie(token: string): GenieControls {
     [token, report, refreshCart],
   )
 
+  const setCart = useCallback((cart: CartView) => dispatch({ type: 'cart_loaded', cart }), [])
+  const dismissPreview = useCallback(() => dispatch({ type: 'preview_cleared' }), [])
+  const setOrder = useCallback((order: OrderOut) => dispatch({ type: 'order_set', order }), [])
+
   return {
     state,
     send,
     stop,
     refreshCart,
-    setCart: (cart) => dispatch({ type: 'cart_loaded', cart }),
+    setCart,
     requestPreview,
-    dismissPreview: () => dispatch({ type: 'preview_cleared' }),
+    dismissPreview,
     confirmOrder,
-    setOrder: (order) => dispatch({ type: 'order_set', order }),
+    setOrder,
     report,
     announce,
   }

@@ -1,13 +1,21 @@
-import { useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
 import { useAuth } from './auth/context'
 import { LOGIN_PATH, returnPathFrom, returnStateFor } from './auth/returnPath'
 import { BouncingDotsLoader } from './components/BouncingDotsLoader'
 import { ServerUnreachable } from './components/ServerUnreachable'
-import { GroupPage } from './pages/GroupPage'
 import { LandingPage, type Destination } from './pages/LandingPage'
-import { TestPaymentPage } from './pages/TestPaymentPage'
-import { Workspace } from './pages/Workspace'
+
+const loadWorkspace = () => import('./pages/Workspace')
+const Workspace = lazy(async () => ({ default: (await loadWorkspace()).Workspace }))
+const GroupPage = lazy(async () => ({ default: (await import('./pages/GroupPage')).GroupPage }))
+const TestPaymentPage = lazy(async () => ({ default: (await import('./pages/TestPaymentPage')).TestPaymentPage }))
+
+function usePreloadedWorkspace() {
+  useEffect(() => {
+    loadWorkspace().catch(() => undefined)
+  }, [])
+}
 
 function SessionLoader() {
   return (
@@ -20,6 +28,7 @@ function SessionLoader() {
 function ProtectedApp() {
   const { token, loading, unreachable, retry, logout } = useAuth()
   const location = useLocation()
+  usePreloadedWorkspace()
   if (loading) {
     return <SessionLoader />
   }
@@ -33,6 +42,7 @@ function Login() {
   const { token, loading, unreachable, retry, logout } = useAuth()
   const { state } = useLocation()
   const [destination, setDestination] = useState<Destination | null>(null)
+  usePreloadedWorkspace()
   if (loading) {
     return <SessionLoader />
   }
@@ -48,11 +58,13 @@ function Login() {
 
 export default function App() {
   return (
-    <Routes>
-      <Route path="/g/:code" element={<GroupPage />} />
-      <Route path="/pay/:reference" element={<TestPaymentPage />} />
-      <Route path={LOGIN_PATH} element={<Login />} />
-      <Route path="*" element={<ProtectedApp />} />
-    </Routes>
+    <Suspense fallback={<SessionLoader />}>
+      <Routes>
+        <Route path="/g/:code" element={<GroupPage />} />
+        <Route path="/pay/:reference" element={<TestPaymentPage />} />
+        <Route path={LOGIN_PATH} element={<Login />} />
+        <Route path="*" element={<ProtectedApp />} />
+      </Routes>
+    </Suspense>
   )
 }

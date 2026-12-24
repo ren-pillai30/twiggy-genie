@@ -24,6 +24,8 @@ export interface TraceEntry {
   durationMs: number | null
 }
 
+export type GenieActivity = { kind: 'connecting' } | { kind: 'thinking' } | { kind: 'tool'; name: string }
+
 export interface GenieState {
   sessionId: string | null
   entries: ChatEntry[]
@@ -35,6 +37,7 @@ export interface GenieState {
   favoriteEdits: number
   order: OrderOut | null
   streaming: boolean
+  activity: GenieActivity | null
   usage: TokenUsage
   turnUsage: TokenUsage
 }
@@ -66,6 +69,7 @@ export const initialGenieState: GenieState = {
   favoriteEdits: 0,
   order: null,
   streaming: false,
+  activity: null,
   usage: NO_USAGE,
   turnUsage: NO_USAGE,
 }
@@ -100,12 +104,13 @@ function appendToReply(entries: ChatEntry[], text: string): ChatEntry[] {
 function applyEvent(state: GenieState, event: ChatEvent, at: number): GenieState {
   switch (event.type) {
     case 'session':
-      return { ...state, sessionId: event.data.session_id }
+      return { ...state, sessionId: event.data.session_id, activity: { kind: 'thinking' } }
     case 'token':
-      return { ...state, entries: appendToReply(state.entries, event.data.text) }
+      return { ...state, activity: null, entries: appendToReply(state.entries, event.data.text) }
     case 'tool_call':
       return {
         ...state,
+        activity: { kind: 'tool', name: event.data.name },
         trace: [
           ...state.trace,
           {
@@ -142,6 +147,7 @@ function applyEvent(state: GenieState, event: ChatEvent, at: number): GenieState
       const { name, ok, data } = event.data
       return {
         ...state,
+        activity: { kind: 'thinking' },
         trace,
         preview,
         deliveryNote: ok && name === 'set_delivery_instructions' ? noteFrom(data) : state.deliveryNote,
@@ -183,6 +189,7 @@ export function genieReducer(state: GenieState, action: GenieAction): GenieState
       return {
         ...state,
         streaming: true,
+        activity: { kind: 'connecting' },
         entries: [
           ...state.entries,
           { id: action.id, role: 'user', text: action.text, tone: 'normal' },
@@ -195,6 +202,7 @@ export function genieReducer(state: GenieState, action: GenieAction): GenieState
       return {
         ...state,
         streaming: false,
+        activity: null,
         entries: state.entries.filter((entry) => entry.role !== 'assistant' || entry.text !== ''),
         trace: state.trace.map((entry) =>
           entry.status === 'running' ? { ...entry, status: 'error', code: 'INTERRUPTED' } : entry,

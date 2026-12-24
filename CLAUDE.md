@@ -50,7 +50,7 @@ Twiggy Genie is a production-grade food ordering platform with three components 
    - Order lifecycle (`PLACED` -> `ACCEPTED` -> `PREPARING` -> `OUT_FOR_DELIVERY` -> `DELIVERED` | `CANCELLED`) is timestamp-driven via `ORDER_SIM_STEP_SECONDS` env var with persisted `status_history` (no fragile long-lived sleep tasks).
    - Alembic migrations in `backend/alembic/` (`create_all` strictly for ephemeral SQLite tests).
    - Dedicated Pydantic request/response schemas in `backend/app/schemas.py`; never return raw ORM models.
-   - Expose `GET /health` checking DB connectivity (`SELECT 1`).
+   - Expose `GET /health` as pure liveness (no DB access) and `GET /ready` checking DB connectivity (`SELECT 1`, 503 on failure).
 
 ## Security Requirements
 - JWT: pin `HS256`, require 32+ byte `JWT_SECRET` from env (fail fast in FastAPI `lifespan`), validate `exp`/`iat`/`sub`, reject `none` or unexpected algorithms.

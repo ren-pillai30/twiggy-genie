@@ -9,6 +9,7 @@ import './BouncingDotsLoader.css'
 interface BouncingDotsLoaderProps {
   label?: string
   compact?: boolean
+  waking?: boolean
   color?: string
   className?: string
 }
@@ -16,12 +17,13 @@ interface BouncingDotsLoaderProps {
 export function BouncingDotsLoader({
   label,
   compact = false,
+  waking = true,
   color = '#FC8019',
   className = '',
 }: BouncingDotsLoaderProps) {
   const { strings } = useLanguage()
   const slow = useSlowWait()
-  const message = slow ? strings.wakingServer : label
+  const message = slow && waking ? strings.wakingServer : label
 
   return (
     <div

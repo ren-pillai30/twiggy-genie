@@ -11,6 +11,15 @@ A food-ordering platform you can use by tapping or by chatting. The REST API, an
 | MCP endpoint | https://twiggy-genie-455l.onrender.com/mcp |
 | Liveness, readiness | https://twiggy-genie-455l.onrender.com/health, https://twiggy-genie-455l.onrender.com/ready |
 
+## Demo in 60 Seconds
+
+Open the [web app](https://twiggy-genie-nu.vercel.app), pick a city, diet and allergies, and choose **Continue as guest**. The first visit can take up to a minute while the free server wakes up. Most restaurants are open from 10 AM to 11 PM IST. Nothing is ever charged.
+
+- **Ask Genie for food.** Open **Ask Genie** and type "something spicy under ₹300". Genie suggests only dishes that fit your diet and allergies, and never orders until you say yes.
+- **Save a favorite, add a note.** Tap the heart on a restaurant, add a dish, then choose **Review & place order** and pick a delivery note such as "Leave at door".
+- **Order with friends.** With a dish in your cart, open **Group order** and share the link. Friends add dishes without signing up, and the bill shows what each person owes.
+- **Watch it arrive.** Place the order and follow the live tracker from the kitchen to your door.
+
 ## Architecture
 
 ```mermaid
@@ -305,6 +314,9 @@ These controls reduce risk; they do not make the app invulnerable, and it has no
 - **Bounded waits.** Database, Gemini, Groq and weather calls all have timeouts. Model calls retry at most twice, with jitter. A database outage returns `503 SERVICE_UNAVAILABLE` with `Retry-After`.
 - **Tokens.** HS256 only, with a 2-hour default lifetime. The API uses no cookies, so CORS does not allow credentials.
 
+- **Pinned dependencies.** `backend/requirements-lock.txt` fixes every Python package version, and `requirements.txt` applies it. CI audits them on every push.
+- **Caching.** API responses are `no-store`, because menus and listings depend on the user's diet, allergies and city. The web app's hashed files are cached for a year.
+
 **Known limits**
 
 - **One process assumed.** Rate limits, open-stream counts and the weather cache live in memory. With N workers or replicas each limit is effectively N times higher, and a restart resets it. Scaling out needs a shared store such as Redis.
@@ -315,7 +327,6 @@ These controls reduce risk; they do not make the app invulnerable, and it has no
 - **Work grows with the catalog and open streams.** Search checks a city's dishes in Python, and each open order tracker polls the database every 2 s. Both suit this dataset, not a large one.
 - **No clean-up job.** Guest users, old confirmations and chats stay in the database.
 - **Free tier.** The API sleeps when idle and takes about 30 s to wake. Model quotas and one small instance cap how many people can chat at once.
-- **Python dependencies are minimum versions, not a lock file,** so two builds can differ. CI audits them on every push.
 
 ## Bonus features
 

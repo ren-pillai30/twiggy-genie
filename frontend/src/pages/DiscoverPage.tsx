@@ -140,12 +140,12 @@ export function DiscoverPage({ token, user, onCart }: DiscoverPageProps) {
             restaurants: null,
             city: null,
             openingTimes: [],
-            error: caught instanceof ApiError ? caught.message : strings.loadFailed,
+            error: caught instanceof ApiError ? caught.message : '',
           })
         }
       })
     return () => abort.abort()
-  }, [token, request, requestKey, strings.loadFailed])
+  }, [token, request, requestKey])
 
   const sorted = useMemo(() => {
     if (!restaurants) {
@@ -251,9 +251,9 @@ export function DiscoverPage({ token, user, onCart }: DiscoverPageProps) {
       </div>
 
       <div className="mt-5">
-        {error ? (
+        {error !== null ? (
           <div className="max-w-md space-y-3">
-            <Notice tone="error">{error}</Notice>
+            <Notice tone="error">{error || strings.loadFailed}</Notice>
             <Button variant="outline" onClick={() => setAttempt((count) => count + 1)}>
               {strings.retry}
             </Button>

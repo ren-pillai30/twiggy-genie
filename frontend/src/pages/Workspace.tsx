@@ -123,6 +123,7 @@ export function Workspace({ token }: { token: string }) {
                   <GeniePane
                     entries={state.entries}
                     streaming={state.streaming}
+                    activity={state.activity}
                     initialDraft={draftFrom(routeState)}
                     onSend={(message) => void genie.send(message)}
                     onStop={genie.stop}
