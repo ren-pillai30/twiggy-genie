@@ -23,6 +23,7 @@ export function SafetyShield({ token, user }: { token: string; user: UserOut }) 
     return null
   }
   const { shield } = loaded
+  const overlap = shield.diet_count + shield.allergen_count - shield.blocked_count
   return (
     <section
       aria-label={strings.safetyShield}
@@ -41,6 +42,7 @@ export function SafetyShield({ token, user }: { token: string; user: UserOut }) 
             .replace('{city}', () => shield.city ?? '')
             .replace('{diet}', String(shield.diet_count))
             .replace('{allergen}', String(shield.allergen_count))}
+          {overlap > 0 && ` ${strings.shieldOverlap.replace('{both}', String(overlap)).replace('{count}', String(shield.blocked_count))}`}
         </p>
       </div>
     </section>
