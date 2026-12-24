@@ -14,6 +14,7 @@ from app.config import Settings
 from app.enums import ChatRole, Diet, ReplyLanguage
 from app.genie_app_tools import PROFILE, SETTING, loosened_safety
 from app.genie_tools import (
+    CANCEL,
     CATALOG_TOOLS,
     DELIVERY_NOTE,
     GENIE_TOOLS,
@@ -421,7 +422,7 @@ class GenieAgent:
         noted = with_delivery_note(spec, state.note.text if state.note else None)
         result = await self.runner.run(noted, call.args, user_id=user_id, request_id=request_id)
         placing = spec.name == PLACE
-        if result.ok and (spec.mutates_cart or spec.writes or placing):
+        if result.ok and (spec.mutates_cart or spec.writes or spec.name in {PLACE, CANCEL}):
             state.cart_version += 1
         if not placing and result.code != "INTERNAL_ERROR":
             state.seen[key] = (state.cart_version, result)

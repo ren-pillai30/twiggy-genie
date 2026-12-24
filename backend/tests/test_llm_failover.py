@@ -188,6 +188,15 @@ async def test_resending_a_failed_yes_still_places_the_order_once(
     assert await _order_count(app) == 1
     sent = [(message.role, message.text) for message in llm.calls[-2].messages]
     assert sent == [("user", "one rice"), ("assistant", "Confirm?"), ("user", "yes")]
+    [placed] = named(events, "order_placed")
+    clock.advance(seconds=1)
+    llm.steps = [
+        [call("cancel_order", order_id=placed["order"]["order_id"])],
+        *(LLMError("busy", BUSY) for _ in range(3)),
+    ]
+    events = await harness.turn("cancel it")
+    assert named(events, "tool_result")[0]["ok"] is True
+    assert named(events, "error")[0]["retryable"] is False
 
 
 async def test_a_turn_that_already_changed_something_is_not_offered_for_resending(
