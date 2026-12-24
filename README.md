@@ -181,7 +181,8 @@ AI tools were used heavily in this project. Commit messages don't carry AI attri
 | Tool | Used for |
 | --- | --- |
 | **Claude Code** (Anthropic, Claude Opus models) | Writing and refactoring most of the backend, frontend, eval harness, tests and docs, from written requirements and [`CLAUDE.md`](CLAUDE.md); debugging; reviewing security and accessibility |
-| **Gemini**, with **Groq**-hosted models as backup | Running inside the product as Genie's language model. They did not write the code. |
+| **Gemini** (as an assistant) | Inspiration, and critiquing the author's ideas during planning |
+| **Gemini**, with **Groq**-hosted models as backup (inside the product) | Running as Genie's language model |
 
 **Decisions made by the author**
 
