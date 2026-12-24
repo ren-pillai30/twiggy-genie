@@ -7,6 +7,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, Protocol
 
 from app.auth import bind_user
@@ -19,6 +20,7 @@ from app.genie_tools import (
     CATALOG_TOOLS,
     DELIVERY_NOTE,
     GENIE_TOOLS,
+    LOOKUP_TOOLS,
     PLACE,
     PREVIEW,
     brief,
@@ -37,9 +39,23 @@ from app.llm import (
     ToolCall,
     Usage,
 )
-from app.prompts import dynamic_context, language_rule, synthesis_context, system_prompt
-from app.schemas import ChatHistoryItem, ToolResult
-from app.tools import ServiceFactory, ToolRunner, ToolSpec, failure
+from app.prompts import (
+    dynamic_context,
+    kept_cart_context,
+    language_rule,
+    synthesis_context,
+    system_prompt,
+)
+from app.schemas import CartView, ChatHistoryItem, ToolResult
+from app.tools import (
+    ADD,
+    CLEAR,
+    UPDATE,
+    ServiceFactory,
+    ToolRunner,
+    ToolSpec,
+    failure,
+)
 from app.weather import Weather
 
 logger = logging.getLogger("twiggy.agent")
@@ -111,8 +127,35 @@ class TurnState:
     served_by: list[str] = field(default_factory=list)
     records: list[ChatHistoryItem] = field(default_factory=list)
     cart_version: int = 0
+    clear_held: bool = False
+    wants_food: bool = False
     seen: dict[str, tuple[int, ToolResult[Any]]] = field(default_factory=dict)
     evidence: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+def _empty_cart() -> CartView:
+    return CartView(
+        restaurant_id=None,
+        restaurant_name=None,
+        items=[],
+        item_count=0,
+        subtotal=Decimal(0),
+        total_amount=Decimal(0),
+        requires_high_value_ack=False,
+    )
+
+
+def _cart_kept() -> ToolResult[Any]:
+    return failure(
+        "CART_KEPT",
+        "The cart keeps its old dishes until a replacement is added. If you found a match, call "
+        "add_to_cart now and the old dishes are removed automatically. If not, tell the user "
+        "their cart was kept and ask what they want.",
+    )
+
+
+def _replaces_cart(spec: ToolSpec) -> bool:
+    return spec.mutates_cart and spec.name not in {CLEAR, UPDATE}
 
 
 async def _prompt_start(
@@ -426,6 +469,81 @@ class GenieAgent:
             )
         return None
 
+    async def _hold_clear(self, state: TurnState) -> ToolResult[Any]:
+        state.clear_held = True
+        return _cart_kept() if state.wants_food else ToolResult[Any](ok=True, data=_empty_cart())
+
+    async def _apply_clear(
+        self, state: TurnState, *, user_id: uuid.UUID, request_id: str | None, emit: Emit
+    ) -> None:
+        if not state.clear_held or state.wants_food:
+            return
+        state.clear_held = False
+        spec = self.tools_by_name[CLEAR]
+        result = await self.runner.run(spec, {}, user_id=user_id, request_id=request_id)
+        if result.ok:
+            state.cart_version += 1
+            await emit("cart_updated", {"cart": result.model_dump(mode="json")["data"]})
+
+    async def _replace_held_cart(
+        self,
+        spec: ToolSpec,
+        call: ToolCall,
+        state: TurnState,
+        *,
+        user_id: uuid.UUID,
+        request_id: str | None,
+    ) -> ToolResult[Any]:
+        state.wants_food = True
+        fields = spec.input_model.model_fields
+        forced: dict[str, Any] = {
+            name: True for name in ("replace_cart", "set_quantity") if name in fields
+        }
+        call = replace(call, args={**call.args, **forced})
+        result = await self._run_once(spec, call, state, user_id=user_id, request_id=request_id)
+        if not result.ok or getattr(result.data, "added_count", 1) == 0:
+            return result
+        state.clear_held = False
+        if spec.name != ADD or not isinstance(result.data, CartView):
+            return result
+        added = str(call.args.get("dish_id")).strip()
+        for line in result.data.items:
+            if line.dish_id != added:
+                result = await self.runner.run(
+                    self.tools_by_name[UPDATE],
+                    {"dish_id": line.dish_id, "quantity": 0},
+                    user_id=user_id,
+                    request_id=request_id,
+                )
+        state.cart_version += 1
+        return result
+
+    async def _dispatch(
+        self,
+        spec: ToolSpec,
+        call: ToolCall,
+        state: TurnState,
+        *,
+        user_id: uuid.UUID,
+        request_id: str | None,
+        emit: Emit,
+    ) -> ToolResult[Any]:
+        if spec.name == CLEAR:
+            return await self._hold_clear(state)
+        if spec.name in LOOKUP_TOOLS:
+            state.wants_food = True
+        elif state.clear_held and _replaces_cart(spec):
+            return await self._replace_held_cart(
+                spec, call, state, user_id=user_id, request_id=request_id
+            )
+        else:
+            await self._apply_clear(state, user_id=user_id, request_id=request_id, emit=emit)
+        if state.clear_held and spec.name == PREVIEW:
+            return _cart_kept()
+        return self._guard(call, state) or await self._run_once(
+            spec, call, state, user_id=user_id, request_id=request_id
+        )
+
     async def _run_once(
         self,
         spec: ToolSpec,
@@ -465,8 +583,8 @@ class GenieAgent:
             result = failure(LIMIT_CODE, "Tool limit reached for this turn. Reply now.")
         else:
             state.tool_calls += 1
-            result = self._guard(call, state) or await self._run_once(
-                spec, call, state, user_id=user_id, request_id=request_id
+            result = await self._dispatch(
+                spec, call, state, user_id=user_id, request_id=request_id, emit=emit
             )
         payload = result.model_dump(mode="json")
         await emit("tool_result", {"id": call.id, "name": call.name, **payload})
@@ -488,10 +606,14 @@ class GenieAgent:
                 state.placed = True
                 state.note = None
                 await emit("order_placed", {"order": payload["data"]})
-            if spec.mutates_cart:
+            if spec.mutates_cart and spec.name != CLEAR:
                 await emit("cart_updated", {"cart": payload["data"].get("cart", payload["data"])})
         state.records.append(_record(call, result))
         return result
+
+    @staticmethod
+    def _cart_context(context: str, state: TurnState) -> str:
+        return kept_cart_context(context) if state.clear_held and state.wants_food else context
 
     async def _loop(
         self,
@@ -506,7 +628,8 @@ class GenieAgent:
         conversation = list(messages)
         while state.tool_calls < self.settings.agent_max_tool_calls:
             _condense_catalog(messages, self.settings.agent_full_catalog_results)
-            text, calls = await self._complete(context, messages, self.tools, emit, state)
+            noted = self._cart_context(context, state)
+            text, calls = await self._complete(noted, messages, self.tools, emit, state)
             if not calls:
                 state.text = text
                 break
@@ -535,7 +658,8 @@ class GenieAgent:
         context: str,
         emit: Emit,
     ) -> str:
-        grounded = synthesis_context(context, list(state.evidence.values()))
+        noted = self._cart_context(context, state)
+        grounded = synthesis_context(noted, list(state.evidence.values()))
         for _ in range(self.settings.llm_max_retries + 1):
             text, _calls = await self._complete(grounded, conversation, (), emit, state)
             if text.strip():
@@ -564,6 +688,21 @@ class GenieAgent:
         user = ChatHistoryItem(role=ChatRole.USER, content=message)
         async with self.factory() as service:
             await service.append_chat_messages(session_id, [user, *state.records, assistant])
+
+    def _log_turn(self, state: TurnState, started: float) -> None:
+        provider, _, model = state.served_by[-1].partition("/") if state.served_by else ("", "", "")
+        logger.info(
+            "genie_turn",
+            extra={
+                "provider": provider or None,
+                "model": model or None,
+                "latency_ms": round((self._now() - started) * 1000),
+                "prompt_tokens": state.prompt_tokens,
+                "output_tokens": state.output_tokens,
+                "tool_calls": state.tool_calls,
+                "ok": not state.failed,
+            },
+        )
 
     async def _fail(
         self,
@@ -608,6 +747,7 @@ class GenieAgent:
             )
             await emit("done", {"session_id": str(session_id), "tool_calls": 0})
             return
+        started = self._now()
         memory = await self._history(session_id)
         state = TurnState(
             pending_in=memory.pending,
@@ -627,6 +767,7 @@ class GenieAgent:
                 await self._loop(
                     state, messages, context, user_id=user_id, request_id=request_id, emit=emit
                 )
+                await self._apply_clear(state, user_id=user_id, request_id=request_id, emit=emit)
         except TimeoutError:
             await self._fail(state, "AGENT_TIMEOUT", TIMEOUT_REPLY, emit)
         except LLMError as exc:
@@ -643,6 +784,7 @@ class GenieAgent:
                 state, UNAVAILABLE_CODE, UNAVAILABLE_REPLY, emit, retry_after=exc.retry_after
             )
         await self._persist(session_id, text, state)
+        self._log_turn(state, started)
         await emit(
             "done",
             {

@@ -46,6 +46,7 @@ FAVORITES = "list_favorites"
 COMBOS = "build_budget_combo"
 SWAP = "find_safe_swap"
 CATALOG_TOOLS = frozenset({SEARCH, MENU})
+LOOKUP_TOOLS = CATALOG_TOOLS | {COMBOS, SWAP}
 BRIEF_ITEMS = 5
 MAX_PAGE = 50
 

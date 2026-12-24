@@ -193,6 +193,14 @@ def system_prompt(language: ReplyLanguage | None = None) -> str:
     return PROMPT_TEMPLATE.replace("{language_rule}", language_rule(language))
 
 
+def kept_cart_context(context: str) -> str:
+    return (
+        f"{context}\n- The cart has NOT been emptied: its old dishes stay until a replacement is "
+        "added in this turn, and are then removed automatically. If you add nothing, tell the "
+        "user their cart was kept. Never say it was cleared."
+    )
+
+
 def synthesis_context(context: str, evidence: Sequence[dict[str, Any]]) -> str:
     results = "\n".join(json.dumps(item, ensure_ascii=False) for item in evidence)
     return "\n".join(
