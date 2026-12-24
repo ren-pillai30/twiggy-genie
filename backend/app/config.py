@@ -4,13 +4,20 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from limits import parse_many
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 PROJECT_DIR = BACKEND_DIR.parent
 
 MIN_JWT_SECRET_BYTES = 32
+MIN_JWT_SECRET_DISTINCT_CHARS = 8
+PLACEHOLDER_PREFIX = "replace-with"
+LOCAL_HOSTS = ("localhost", "127.0.0.1")
+
+
+class ConfigurationError(RuntimeError):
+    pass
 
 
 class Settings(BaseSettings):
@@ -18,6 +25,7 @@ class Settings(BaseSettings):
         env_file=BACKEND_DIR / ".env",
         env_file_encoding="utf-8-sig",
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
     environment: Literal["development", "test", "production"] = "development"
@@ -27,6 +35,10 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(default=5, ge=1, le=50)
     db_max_overflow: int = Field(default=10, ge=0, le=100)
     db_pool_recycle_seconds: int = Field(default=300, ge=30)
+    db_pool_timeout_seconds: float = Field(default=10, gt=0, le=60)
+    db_connect_timeout_seconds: float = Field(default=10, gt=0, le=60)
+    db_command_timeout_seconds: float = Field(default=15, gt=0, le=120)
+    readiness_timeout_seconds: float = Field(default=5, gt=0, le=30)
 
     jwt_secret: SecretStr
     jwt_algorithm: Literal["HS256"] = "HS256"
@@ -47,6 +59,8 @@ class Settings(BaseSettings):
     rate_limit_public: str = "30/minute"
     rate_limit_api_ip: str = "600/minute"
     rate_limit_api_user: str = "180/minute"
+    rate_limit_api_write: str = "90/minute"
+    rate_limit_ready: str = "60/minute"
 
     max_request_body_bytes: int = Field(default=65_536, ge=1024, le=1_048_576)
     request_body_timeout_seconds: float = Field(default=15, gt=0, le=120)
@@ -83,6 +97,7 @@ class Settings(BaseSettings):
     llm_temperature: float = Field(default=0.3, ge=0, le=2)
     llm_max_output_tokens: int = Field(default=4096, ge=256, le=65_536)
     llm_timeout_seconds: float = Field(default=20, gt=0, le=120)
+    llm_connect_timeout_seconds: float = Field(default=5, gt=0, le=60)
     llm_max_retries: int = Field(default=2, ge=0, le=2)
     llm_backoff_base_seconds: float = Field(default=0.5, ge=0, le=10)
     llm_backoff_max_seconds: float = Field(default=4, ge=0, le=30)
@@ -110,8 +125,14 @@ class Settings(BaseSettings):
     @field_validator("jwt_secret")
     @classmethod
     def _secret_strength(cls, value: SecretStr) -> SecretStr:
-        if len(value.get_secret_value().encode()) < MIN_JWT_SECRET_BYTES:
+        secret = value.get_secret_value()
+        if len(secret.encode()) < MIN_JWT_SECRET_BYTES:
             raise ValueError(f"JWT_SECRET must be at least {MIN_JWT_SECRET_BYTES} bytes")
+        if (
+            secret.lower().startswith(PLACEHOLDER_PREFIX)
+            or len(set(secret)) < MIN_JWT_SECRET_DISTINCT_CHARS
+        ):
+            raise ValueError("JWT_SECRET must be random, not a placeholder or repeated characters")
         return value
 
     @field_validator(
@@ -126,6 +147,8 @@ class Settings(BaseSettings):
         "rate_limit_public",
         "rate_limit_api_ip",
         "rate_limit_api_user",
+        "rate_limit_api_write",
+        "rate_limit_ready",
     )
     @classmethod
     def _valid_rate(cls, value: str) -> str:
@@ -163,6 +186,26 @@ class Settings(BaseSettings):
     def is_production(self) -> bool:
         return self.environment == "production" or self.render
 
+    def production_errors(self) -> list[str]:
+        problems = []
+        if self.database_url.startswith("sqlite"):
+            problems.append("DATABASE_URL must point to PostgreSQL in production")
+        if not self.allowed_origins:
+            problems.append("ALLOWED_ORIGINS must list the web app's origin in production")
+        return problems
+
+    def production_warnings(self) -> list[str]:
+        problems = []
+        if any(not origin.startswith("https://") for origin in self.allowed_origins):
+            problems.append("ALLOWED_ORIGINS contains an origin that is not https")
+        if all(host.split(":")[0] in LOCAL_HOSTS for host in self.mcp_allowed_hosts):
+            problems.append("MCP_ALLOWED_HOSTS has no public host, so /mcp rejects remote clients")
+        if not self.llm_configured:
+            problems.append("LLM_API_KEY or LLM_MODEL is missing, so Genie is unavailable")
+        if not self.rate_limit_enabled:
+            problems.append("RATE_LIMIT_ENABLED is false")
+        return problems
+
     @property
     def trusted_ip_header(self) -> str | None:
         if self.client_ip_header:
@@ -176,4 +219,11 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings.model_validate({})
+    try:
+        return Settings.model_validate({})
+    except ValidationError as exc:
+        problems = "; ".join(
+            f"{'.'.join(str(part) for part in error['loc']).upper()}: {error['msg']}"
+            for error in exc.errors(include_input=False, include_url=False)
+        )
+        raise ConfigurationError(f"Invalid configuration. {problems}") from None

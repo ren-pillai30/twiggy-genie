@@ -14,6 +14,7 @@ from app.errors import AuthenticationFailed
 from app.schemas import CATALOG_REF_PATTERN, MAX_DISH_REF, MAX_RESTAURANT_REF
 
 bearer_scheme = HTTPBearer(auto_error=False)
+READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
 def get_settings_dep(request: Request) -> Settings:
@@ -45,6 +46,8 @@ async def authenticate(
     user_id = decode_access_token(credentials.credentials, settings)
     request.state.user_id = str(user_id)
     rate_limit.enforce("api_user", str(user_id))
+    if request.method not in READ_METHODS:
+        rate_limit.enforce("api_write", str(user_id))
     bind_user(user_id)
     return user_id
 

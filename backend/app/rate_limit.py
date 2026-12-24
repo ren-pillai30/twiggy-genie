@@ -60,6 +60,8 @@ def configure(settings: Settings) -> None:
         public=settings.rate_limit_public,
         api_ip=settings.rate_limit_api_ip,
         api_user=settings.rate_limit_api_user,
+        api_write=settings.rate_limit_api_write,
+        ready=settings.rate_limit_ready,
     )
 
 

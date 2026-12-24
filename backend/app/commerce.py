@@ -54,7 +54,7 @@ from app.guardrails import (
     sanitize_vendor_label,
     sanitize_vendor_text,
 )
-from app.lifecycle import advance_order, can_cancel, mark_cancelled, status_event
+from app.lifecycle import advance_order, can_cancel, is_due, mark_cancelled, status_event
 from app.models import (
     CartItem,
     ChatMessage,
@@ -94,7 +94,6 @@ from app.schemas import (
     GroupItemRequest,
     GroupLine,
     GroupOrderOut,
-    HealthOut,
     LoginRequest,
     MenuResponse,
     OrderDetail,
@@ -106,6 +105,7 @@ from app.schemas import (
     PublicGroupDish,
     PublicGroupMenu,
     PublicGroupOrderOut,
+    ReadyOut,
     ReorderResponse,
     RestaurantSummary,
     SafeSwap,
@@ -184,6 +184,19 @@ class CommerceService:
             raise AuthenticationFailed("Invalid token.")
         return user
 
+    async def _locked_user(self) -> User:
+        user_id = current_user_id()
+        await self.session.execute(
+            update(User)
+            .where(User.id == user_id)
+            .values(is_eval=User.is_eval)
+            .execution_options(synchronize_session=False)
+        )
+        user = await self.session.get(User, user_id, populate_existing=True)
+        if user is None:
+            raise AuthenticationFailed("Invalid token.")
+        return user
+
     def _canonical_city(self, city: str | None) -> str | None:
         return normalize_city(city, self.settings.city_aliases) if city else None
 
@@ -242,6 +255,7 @@ class CommerceService:
         email = request.email.lower()
         if await self.session.scalar(select(User.id).where(User.email == email)):
             raise EmailTaken()
+        await self.session.commit()
         password_hash = await asyncio.to_thread(
             hash_password, request.password, self.settings.bcrypt_rounds
         )
@@ -262,6 +276,7 @@ class CommerceService:
 
     async def login(self, request: LoginRequest) -> TokenResponse:
         user = await self.session.scalar(select(User).where(User.email == request.email.lower()))
+        await self.session.commit()
         valid = await asyncio.to_thread(
             verify_password,
             request.password,
@@ -588,7 +603,7 @@ class CommerceService:
         return self._cart_view(await self._cart_rows(user.id))
 
     async def add_to_cart(self, request: AddToCartRequest) -> CartView:
-        user = await self._user()
+        user = await self._locked_user()
         now = self._now()
         dish = await self._dish_by_ref(request.dish_id)
         self._ensure_open(dish.restaurant, now)
@@ -712,7 +727,7 @@ class CommerceService:
         )
 
     async def swap_cart_item(self, dish_ref: str, kind: SwapKind) -> SwapResponse:
-        user = await self._user()
+        user = await self._locked_user()
         rows = await self._cart_rows(user.id)
         row = next((row for row in rows if row[1].external_id == dish_ref), None)
         if row is None:
@@ -777,7 +792,7 @@ class CommerceService:
         return ComboList(city=city, open_restaurants=len(opened), combos=combos)
 
     async def add_combo(self, request: AddComboRequest) -> CartView:
-        user = await self._user()
+        user = await self._locked_user()
         quantities: Counter[str] = Counter()
         for item in request.items:
             quantities[item.dish_id] += item.quantity
@@ -831,7 +846,7 @@ class CommerceService:
         )
 
     async def update_cart_item(self, dish_ref: str, quantity: int) -> CartView:
-        user = await self._user()
+        user = await self._locked_user()
         item = await self.session.scalar(
             select(CartItem)
             .join(Dish, CartItem.dish_id == Dish.id)
@@ -847,7 +862,7 @@ class CommerceService:
         return self._cart_view(await self._cart_rows(user.id))
 
     async def clear_cart(self) -> CartView:
-        user = await self._user()
+        user = await self._locked_user()
         await self.session.execute(delete(CartItem).where(CartItem.user_id == user.id))
         await self.session.commit()
         return self._cart_view([])
@@ -923,14 +938,6 @@ class CommerceService:
         lines = [presenters.cart_line(dish, item.quantity) for item, dish, _ in rows]
         return presenters.cart_hash(rows[0][2].id, lines) == confirmation.cart_hash
 
-    async def _serialize_checkout(self, user_id: uuid.UUID) -> None:
-        await self.session.execute(
-            update(User)
-            .where(User.id == user_id)
-            .values(is_eval=User.is_eval)
-            .execution_options(synchronize_session=False)
-        )
-
     async def _order_by_key(self, user_id: uuid.UUID, key: str) -> Order | None:
         return await self.session.scalar(
             select(Order).where(Order.user_id == user_id, Order.idempotency_key == key)
@@ -947,10 +954,9 @@ class CommerceService:
         idempotency_key: str | None = None,
         delivery_instructions: str | None = None,
     ) -> OrderDetail:
-        user = await self._user()
+        user = await self._locked_user()
         user_id = user.id
         now = self._now()
-        await self._serialize_checkout(user_id)
         if idempotency_key:
             existing = await self._order_by_key(user_id, idempotency_key)
             if existing is not None:
@@ -1026,16 +1032,30 @@ class CommerceService:
             raise NotFound("Order not found.")
         return order
 
+    async def _refresh_statuses(self, orders: Sequence[Order]) -> None:
+        now = self._now()
+        step = self.settings.order_sim_step_seconds
+        due = {order.id for order in orders if is_due(order, now, step)}
+        if not due:
+            return
+        user = await self._locked_user()
+        current = await self.session.scalars(
+            select(Order)
+            .where(Order.id.in_(due), Order.user_id == user.id)
+            .execution_options(populate_existing=True)
+        )
+        for order in current:
+            advance_order(order, now, step)
+        await self.session.commit()
+
     async def track_order(self, order_id: uuid.UUID) -> OrderDetail:
         await self._user()
         order = await self._owned_order(order_id)
-        if advance_order(order, self._now(), self.settings.order_sim_step_seconds):
-            await self.session.commit()
+        await self._refresh_statuses([order])
         return await self._order_out(order, can_cancel_order=can_cancel(order))
 
     async def list_orders(self, limit: int = 20) -> OrderList:
         user = await self._user()
-        now = self._now()
         orders = (
             await self.session.scalars(
                 select(Order)
@@ -1044,13 +1064,7 @@ class CommerceService:
                 .limit(limit)
             )
         ).all()
-        changed = [
-            order
-            for order in orders
-            if advance_order(order, now, self.settings.order_sim_step_seconds)
-        ]
-        if changed:
-            await self.session.commit()
+        await self._refresh_statuses(orders)
         refs = await self._restaurant_refs({order.restaurant_id for order in orders})
         return OrderList(
             orders=[
@@ -1101,7 +1115,7 @@ class CommerceService:
         )
 
     async def reorder(self, order_id: uuid.UUID, replace_cart: bool) -> ReorderResponse:
-        user = await self._user()
+        user = await self._locked_user()
         order = await self._owned_order(order_id)
         restaurant = await self._restaurant(order.restaurant_id)
         self._ensure_open(restaurant, self._now())
@@ -1179,7 +1193,7 @@ class CommerceService:
         return found is not None
 
     async def cancel_order(self, order_id: uuid.UUID) -> OrderDetail:
-        await self._user()
+        await self._locked_user()
         now = self._now()
         order = await self._owned_order(order_id, lock=True)
         advance_order(order, now, self.settings.order_sim_step_seconds)
@@ -1256,6 +1270,15 @@ class CommerceService:
             raise NotFound("Group order not found.")
         return group
 
+    async def _locked_group(self, condition: ColumnElement[bool]) -> GroupOrder:
+        await self.session.execute(
+            update(GroupOrder)
+            .where(condition)
+            .values(status=GroupOrder.status)
+            .execution_options(synchronize_session=False)
+        )
+        return await self._group(condition)
+
     async def _group_payload(self, group: GroupOrder) -> PublicGroupOrderOut:
         restaurant = await self._restaurant(group.restaurant_id)
         lines = [
@@ -1277,10 +1300,9 @@ class CommerceService:
             subtotal=presenters.money(sum((line.line_total for line in lines), Decimal(0))),
         )
 
-    async def _host_group(self, group_id: uuid.UUID) -> GroupOrder:
-        return await self._group(
-            (GroupOrder.id == group_id) & (GroupOrder.host_user_id == current_user_id())
-        )
+    async def _host_group(self, group_id: uuid.UUID, *, lock: bool = False) -> GroupOrder:
+        owned = (GroupOrder.id == group_id) & (GroupOrder.host_user_id == current_user_id())
+        return await (self._locked_group(owned) if lock else self._group(owned))
 
     async def create_group_order(self, request: CreateGroupOrderRequest) -> GroupOrderOut:
         user = await self._user()
@@ -1342,7 +1364,7 @@ class CommerceService:
     async def add_group_item(
         self, share_code: str, request: GroupItemRequest
     ) -> PublicGroupOrderOut:
-        group = await self._group(GroupOrder.share_code == share_code)
+        group = await self._locked_group(GroupOrder.share_code == share_code)
         if group.status != GroupOrderStatus.OPEN.value:
             raise GroupOrderClosed()
         if len(group.items) >= self.settings.group_order_max_items:
@@ -1380,9 +1402,9 @@ class CommerceService:
         return await self.public_group_order(share_code)
 
     async def checkout_group_order(self, group_id: uuid.UUID) -> CartView:
-        user = await self._user()
+        user = await self._locked_user()
         now = self._now()
-        group = await self._host_group(group_id)
+        group = await self._host_group(group_id, lock=True)
         if group.status != GroupOrderStatus.OPEN.value:
             raise GroupOrderClosed()
         if not group.items:
@@ -1580,6 +1602,6 @@ class CommerceService:
             ],
         )
 
-    async def health(self) -> HealthOut:
+    async def ready(self) -> ReadyOut:
         await self.session.execute(text("SELECT 1"))
-        return HealthOut(status="ok", database="ok")
+        return ReadyOut(status="ok", database="ok")

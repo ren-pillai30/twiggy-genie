@@ -487,6 +487,9 @@ class GroupOrderOut(PublicGroupOrderOut):
 
 class HealthOut(BaseModel):
     status: str
+
+
+class ReadyOut(HealthOut):
     database: str
 
 

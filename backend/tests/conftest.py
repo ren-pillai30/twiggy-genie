@@ -1,10 +1,12 @@
 import asyncio
 import itertools
+import os
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -19,6 +21,7 @@ from app.models import Base, Dish, Restaurant
 TEST_SECRET = "pytest-only-secret-0123456789abcdefghijklmnop"
 TEST_ORIGIN = "http://localhost:5173"
 TEST_CITY = "Bengaluru"
+POSTGRES_URL = os.environ.get("TEST_POSTGRES_URL")
 START = datetime(2026, 1, 15, 7, 30, tzinfo=UTC)
 
 Headers = dict[str, str]
@@ -165,3 +168,30 @@ def eval_user(client: AsyncClient) -> TokenFactory:
         return {"Authorization": f"Bearer {response.json()['token']}"}
 
     return factory
+
+
+@pytest.fixture(
+    params=[
+        "sqlite",
+        pytest.param(
+            "postgres",
+            marks=pytest.mark.skipif(not POSTGRES_URL, reason="TEST_POSTGRES_URL is not set"),
+        ),
+    ]
+)
+async def shop(
+    request: pytest.FixtureRequest, tmp_path: Path, clock: FrozenClock
+) -> AsyncIterator[FastAPI]:
+    url = POSTGRES_URL if request.param == "postgres" else f"sqlite+aiosqlite:///{tmp_path}/shop.db"
+    application = create_app(make_settings(database_url=url), clock)
+    async with running(application):
+        async with application.state.db.engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        yield application
+
+
+@pytest.fixture
+async def http(shop: FastAPI) -> AsyncIterator[AsyncClient]:
+    transport = ASGITransport(app=shop, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        yield client

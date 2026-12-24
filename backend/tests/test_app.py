@@ -6,10 +6,11 @@ from app.models import Base
 from tests.conftest import TEST_ORIGIN, FrozenClock, make_settings
 
 
-async def test_health_checks_database(client: AsyncClient) -> None:
-    response = await client.get("/health")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok", "database": "ok"}
+async def test_health_is_live_and_ready_checks_the_database(client: AsyncClient) -> None:
+    live = await client.get("/health")
+    ready = await client.get("/ready")
+    assert (live.status_code, live.json()) == (200, {"status": "ok"})
+    assert (ready.status_code, ready.json()) == (200, {"status": "ok", "database": "ok"})
 
 
 async def test_security_headers_and_request_id(client: AsyncClient) -> None:

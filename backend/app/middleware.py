@@ -8,11 +8,13 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
+from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.errors import DomainError
+from app.errors import DomainError, ServiceUnavailable
 from app.logging_config import request_id_var
 
 logger = logging.getLogger("twiggy.http")
@@ -30,6 +32,7 @@ PRODUCTION_HEADERS = {
     "Content-Security-Policy": "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
 }
 MAX_LOGGED_PATH = 200
+RETRY_AFTER_SECONDS = "5"
 UNCACHED_PREFIXES = ("/api/", "/mcp")
 
 
@@ -52,6 +55,18 @@ def _internal_error(request: Request, exc: Exception) -> JSONResponse:
         500,
         {"ok": False, "code": "INTERNAL_ERROR", "message": "Internal server error."},
     )
+
+
+async def _dependency_failure(request: Request, exc: Exception) -> JSONResponse:
+    if isinstance(exc, DBAPIError) and not (
+        isinstance(exc, OperationalError | InterfaceError) or exc.connection_invalidated
+    ):
+        return _internal_error(request, exc)
+    logger.error("dependency_unavailable", exc_info=exc)
+    unavailable = ServiceUnavailable()
+    response = _error(request, unavailable.status_code, unavailable.to_payload())
+    response.headers["Retry-After"] = RETRY_AFTER_SECONDS
+    return response
 
 
 class SecurityHeadersMiddleware:
@@ -207,6 +222,9 @@ def install_exception_handlers(app: FastAPI) -> None:
         return _error(
             request, exc.status_code, {"ok": False, "code": "HTTP_ERROR", "message": message}
         )
+
+    for failure in (DBAPIError, PoolTimeoutError, TimeoutError, ConnectionError):
+        app.add_exception_handler(failure, _dependency_failure)
 
     @app.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception) -> JSONResponse:

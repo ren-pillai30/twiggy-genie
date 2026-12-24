@@ -133,7 +133,10 @@ class GroqClient:
         self.max_output_tokens = settings.llm_max_output_tokens
         self._headers = {"Authorization": f"Bearer {settings.groq_api_key.get_secret_value()}"}
         self.http = http or httpx.AsyncClient(
-            timeout=settings.llm_timeout_seconds, follow_redirects=False
+            timeout=httpx.Timeout(
+                settings.llm_timeout_seconds, connect=settings.llm_connect_timeout_seconds
+            ),
+            follow_redirects=False,
         )
 
     def _body(

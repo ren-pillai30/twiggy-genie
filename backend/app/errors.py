@@ -152,6 +152,12 @@ class GroupOrderFull(DomainError):
     default_message = "This group order has reached its item limit."
 
 
+class ServiceUnavailable(DomainError):
+    code = "SERVICE_UNAVAILABLE"
+    status_code = 503
+    default_message = "The service is temporarily unavailable. Please try again shortly."
+
+
 class LLMUnavailable(DomainError):
     code = "LLM_UNAVAILABLE"
     status_code = 503

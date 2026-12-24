@@ -36,7 +36,7 @@ def _enable_sqlite_foreign_keys(dbapi_connection: Any, _: Any) -> None:
     cursor.close()
 
 
-def create_engine(settings: Settings) -> AsyncEngine:
+def create_engine(settings: Settings, *, command_timeout: float | None = None) -> AsyncEngine:
     url, connect_args = normalize_database_url(settings.database_url)
     if url.get_backend_name() == "sqlite":
         options: dict[str, Any] = {}
@@ -47,11 +47,15 @@ def create_engine(settings: Settings) -> AsyncEngine:
         )
         event.listen(engine.sync_engine, "connect", _enable_sqlite_foreign_keys)
         return engine
+    connect_args["timeout"] = settings.db_connect_timeout_seconds
+    if command_timeout is not None:
+        connect_args["command_timeout"] = command_timeout
     return create_async_engine(
         url,
         connect_args=connect_args,
         hide_parameters=True,
         pool_pre_ping=True,
+        pool_timeout=settings.db_pool_timeout_seconds,
         pool_size=settings.db_pool_size,
         max_overflow=settings.db_max_overflow,
         pool_recycle=settings.db_pool_recycle_seconds,
@@ -59,8 +63,8 @@ def create_engine(settings: Settings) -> AsyncEngine:
 
 
 class Database:
-    def __init__(self, settings: Settings) -> None:
-        self.engine = create_engine(settings)
+    def __init__(self, settings: Settings, *, command_timeout: float | None = None) -> None:
+        self.engine = create_engine(settings, command_timeout=command_timeout)
         self.sessionmaker = async_sessionmaker(self.engine, expire_on_commit=False)
 
     async def session(self) -> AsyncIterator[AsyncSession]:

@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -7,7 +8,7 @@ from starlette.routing import Route
 
 from app import rate_limit
 from app.commerce import Clock
-from app.config import MIN_JWT_SECRET_BYTES, Settings, get_settings
+from app.config import MIN_JWT_SECRET_BYTES, ConfigurationError, Settings, get_settings
 from app.db import Database
 from app.llm_providers import build_providers
 from app.logging_config import configure_logging
@@ -34,6 +35,8 @@ from app.routers import (
 )
 from app.tools import service_factory
 from app.weather import WeatherClient
+
+logger = logging.getLogger("twiggy.startup")
 
 ALLOWED_METHODS = ["GET", "POST", "PATCH", "DELETE", "OPTIONS"]
 ALLOWED_HEADERS = [
@@ -79,7 +82,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
         openapi_url=None if resolved.is_production else "/openapi.json",
     )
     app.state.settings = resolved
-    app.state.db = Database(resolved)
+    app.state.db = Database(resolved, command_timeout=resolved.db_command_timeout_seconds)
     app.state.clock = clock
     app.state.services = service_factory(app.state.db, resolved, clock)
     app.state.mcp = MCPGateway(resolved, app.state.services)
@@ -99,7 +102,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
     app.add_middleware(
         CORSMiddleware,
         allow_origins=resolved.allowed_origins,
-        allow_credentials=True,
+        allow_credentials=False,
         allow_methods=ALLOWED_METHODS,
         allow_headers=ALLOWED_HEADERS,
         expose_headers=["X-Request-ID"],
@@ -125,6 +128,18 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
     return app
 
 
+def check_production(settings: Settings) -> None:
+    if not settings.is_production:
+        return
+    for warning in settings.production_warnings():
+        logger.warning("configuration_warning: %s", warning)
+    problems = settings.production_errors()
+    if problems:
+        raise ConfigurationError(f"Invalid production configuration. {'; '.join(problems)}")
+
+
 def build_app() -> FastAPI:
     configure_logging()
-    return create_app()
+    settings = get_settings()
+    check_production(settings)
+    return create_app(settings)

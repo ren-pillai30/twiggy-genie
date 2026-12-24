@@ -9,15 +9,24 @@ def status_event(status: OrderStatus, at: datetime) -> dict[str, Any]:
     return {"status": status.value, "at": at.isoformat()}
 
 
-def advance_order(order: Order, now: datetime, step_seconds: int) -> bool:
+def _due_index(order: Order, now: datetime, step_seconds: int) -> int | None:
     current = OrderStatus(order.status)
     if current in TERMINAL_STATUSES:
-        return False
+        return None
     elapsed = max((now - order.placed_at).total_seconds(), 0.0)
     target_index = min(int(elapsed // step_seconds), len(ORDER_FLOW) - 1)
-    current_index = ORDER_FLOW.index(current)
-    if target_index <= current_index:
+    return target_index if target_index > ORDER_FLOW.index(current) else None
+
+
+def is_due(order: Order, now: datetime, step_seconds: int) -> bool:
+    return _due_index(order, now, step_seconds) is not None
+
+
+def advance_order(order: Order, now: datetime, step_seconds: int) -> bool:
+    target_index = _due_index(order, now, step_seconds)
+    if target_index is None:
         return False
+    current_index = ORDER_FLOW.index(OrderStatus(order.status))
     history = list(order.status_history)
     for index in range(current_index + 1, target_index + 1):
         reached_at = order.placed_at + timedelta(seconds=index * step_seconds)

@@ -9,6 +9,8 @@ request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _BEARER = re.compile(r"(?i)bearer\s+[A-Za-z0-9._~+/=-]+")
+_DSN = re.compile(r"://[^\s/:@]+:[^\s@]+@")
+_API_KEY = re.compile(r"\b(?:AIza[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9]{20,})")
 _JWT = re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*")
 SENSITIVE_KEYS = frozenset({"password", "token", "authorization", "jwt_secret", "api_key", "email"})
 EXTRA_FIELDS = (
@@ -29,6 +31,8 @@ def redact(value: Any) -> Any:
     if isinstance(value, str):
         value = _BEARER.sub("Bearer [redacted]", value)
         value = _JWT.sub("[redacted-jwt]", value)
+        value = _DSN.sub("://[redacted]@", value)
+        value = _API_KEY.sub("[redacted-key]", value)
         return _EMAIL.sub("[redacted-email]", value)
     if isinstance(value, dict):
         return {

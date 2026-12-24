@@ -1,50 +1,17 @@
 import asyncio
-import os
 import uuid
 from collections import Counter
-from collections.abc import AsyncIterator
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
-import pytest
 from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 from sqlalchemy import func, select
 
-from app.main import create_app
-from app.models import Base, Order
-from tests.conftest import TEST_CITY, Catalog, FrozenClock, Headers, make_settings, running
+from app.models import Order
+from tests.conftest import TEST_CITY, Catalog, Headers
 
-POSTGRES_URL = os.environ.get("TEST_POSTGRES_URL")
 ATTEMPTS = 6
-
-
-@pytest.fixture(
-    params=[
-        "sqlite",
-        pytest.param(
-            "postgres",
-            marks=pytest.mark.skipif(not POSTGRES_URL, reason="TEST_POSTGRES_URL is not set"),
-        ),
-    ]
-)
-async def shop(
-    request: pytest.FixtureRequest, tmp_path: Path, clock: FrozenClock
-) -> AsyncIterator[FastAPI]:
-    url = POSTGRES_URL if request.param == "postgres" else f"sqlite+aiosqlite:///{tmp_path}/shop.db"
-    application = create_app(make_settings(database_url=url), clock)
-    async with running(application):
-        async with application.state.db.engine.begin() as connection:
-            await connection.run_sync(Base.metadata.create_all)
-        yield application
-
-
-@pytest.fixture
-async def http(shop: FastAPI) -> AsyncIterator[AsyncClient]:
-    transport = ASGITransport(app=shop, raise_app_exceptions=False)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        yield client
 
 
 async def _shopper(shop: FastAPI, http: AsyncClient) -> Headers:

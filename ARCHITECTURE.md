@@ -181,7 +181,7 @@ sequenceDiagram
   - the restaurant is still open
   - the high-value acknowledgement was given when needed
 
-  Before that it locks the user row, so one user's checkouts run one at a time. Locking only the confirmation is not enough: two previews of the same cart are different rows, and both could be placed. The cart clear must also remove exactly the previewed number of rows, or the transaction rolls back with `CART_CHANGED`.
+  Before that it locks the user row, so one user's checkouts run one at a time. Cart changes, cancellations and status updates take the same lock. Locking only the confirmation is not enough: two previews of the same cart are different rows, and both could be placed. The cart clear must also remove exactly the previewed number of rows, or the transaction rolls back with `CART_CHANGED`.
 
   The order insert, the consumption of the confirmation and the cart clear then commit together. The REST endpoint also accepts an `Idempotency-Key`.
   For Genie, `agent.py` adds two more gates before `place_order` runs: it is rejected in the same turn as `preview_order`, and it is rejected unless the user's latest message is an explicit confirmation (`is_explicit_confirmation` in `guardrails.py`: a yes / haan / confirm with no change or hesitation words such as "wait", "but", "remove", "nahi").

@@ -9,7 +9,7 @@ A food-ordering platform you can use by tapping or by chatting. The REST API, an
 | Web app | https://twiggy-genie-nu.vercel.app |
 | API (OpenAPI docs at `/docs` outside production) | https://twiggy-genie-455l.onrender.com |
 | MCP endpoint | https://twiggy-genie-455l.onrender.com/mcp |
-| Health | https://twiggy-genie-455l.onrender.com/health |
+| Liveness, readiness | https://twiggy-genie-455l.onrender.com/health, https://twiggy-genie-455l.onrender.com/ready |
 
 ## Architecture
 
@@ -261,16 +261,18 @@ cd backend
 alembic upgrade head
 python -m app.seed
 uvicorn --factory app.main:build_app --host 0.0.0.0 --port "${PORT:-8000}" \
-  --forwarded-allow-ips "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7,127.0.0.1"
+  --forwarded-allow-ips "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7,127.0.0.1" \
+  --timeout-graceful-shutdown 20
 ```
 
 `--forwarded-allow-ips` trusts only private proxy addresses. That way rate limits key on the real client IP from `X-Forwarded-For` and ignore a client-supplied value. Never use `*` here: uvicorn then takes the leftmost entry, which any client can forge.
 
-- `GET /health` runs `SELECT 1` and returns `{"status": "ok", "database": "ok"}`. Use it as the platform health check.
+- `--timeout-graceful-shutdown` closes open chat and order streams after 20 s, so a deploy shuts down cleanly instead of waiting for them.
+- `GET /health` is liveness: it returns `{"status": "ok"}` without touching the database, so a database outage does not make the platform restart the API. `GET /ready` runs `SELECT 1` and returns 503 when the database is unreachable.
+- Startup stops with the variable's name, never its value, if a setting is missing or invalid, if `JWT_SECRET` is a placeholder, or if production uses SQLite or has no `ALLOWED_ORIGINS`. Other risky production settings log a `configuration_warning`.
 - Required: `DATABASE_URL` (Neon `postgresql+asyncpg://…?sslmode=require`; a plain `postgresql://` URL is converted), `JWT_SECRET` (32+ bytes, or startup fails), `ALLOWED_ORIGINS` (the web app's origin, never `*`), `MCP_ALLOWED_HOSTS` (the API's exact public hostname, such as `twiggy-api.onrender.com`; a `host:*` entry only matches Host headers that include a port), `LLM_API_KEY` and `LLM_MODEL`.
 - Set `ENVIRONMENT=production`. This turns off `/docs`, `/redoc` and `/openapi.json` and turns on HSTS and the API's CSP. Render's own `RENDER=true` variable has the same effect.
 - Client IPs for rate limits: on Render the API reads `CF-Connecting-IP`, which Cloudflare sets itself. Elsewhere it uses the connection address resolved by uvicorn. Set `CLIENT_IP_HEADER` only when your proxy always overwrites that header.
-- Rate limits are held in memory per process. Run one worker, or treat each limit as per worker.
 - Build the frontend with `VITE_API_BASE_URL` set to the API origin (`npm run build`, output in `frontend/dist`). `frontend/vercel.json` sends every path to `index.html`, so group links like `/g/<code>` load directly.
 
 ### Security limits
@@ -283,12 +285,37 @@ Every value below is an environment variable with a default in `backend/.env.exa
 | Guest tokens, per IP | `RATE_LIMIT_EVAL` |
 | Genie, per IP, per user and for the whole app | `RATE_LIMIT_CHAT`, `RATE_LIMIT_CHAT_USER`, `RATE_LIMIT_CHAT_GLOBAL` |
 | `/mcp`, per IP and per user | `RATE_LIMIT_MCP`, `RATE_LIMIT_MCP_USER` |
-| Signed-in REST calls, per IP and per user | `RATE_LIMIT_API_IP`, `RATE_LIMIT_API_USER` |
+| Signed-in REST calls, per IP and per user; writes per user | `RATE_LIMIT_API_IP`, `RATE_LIMIT_API_USER`, `RATE_LIMIT_API_WRITE` |
+| Readiness probe, per IP | `RATE_LIMIT_READY` |
+| Database waits | `DB_POOL_TIMEOUT_SECONDS`, `DB_CONNECT_TIMEOUT_SECONDS`, `DB_COMMAND_TIMEOUT_SECONDS` |
 | Request size and upload time | `MAX_REQUEST_BODY_BYTES`, `REQUEST_BODY_TIMEOUT_SECONDS` |
 | Open streams per user | `MAX_CONCURRENT_CHATS_PER_USER`, `MAX_ORDER_STREAMS_PER_USER`, `ORDER_STREAM_MAX_SECONDS` |
 | LLM output, group size, chat history | `LLM_MAX_OUTPUT_TOKENS`, `GROUP_ORDER_MAX_ITEMS`, `CHAT_MESSAGES_MAX` |
 
 The web app's headers, including its Content-Security-Policy, are in `frontend/vercel.json`. If the API moves to another host, update `connect-src` there too.
+
+## Security & Scalability Notes
+
+These controls reduce risk; they do not make the app invulnerable, and it has not had an independent penetration test.
+
+**Enforced in code**
+
+- **Ownership.** The user id comes only from the signed token. Tests call every private REST route without valid auth, and check that another user's orders, streams, confirmations, groups and chats return `404`.
+- **Concurrency.** Cart changes, checkout, cancellation and order status updates lock the user's row in the database, and group orders lock the group's row. These locks hold across workers and replicas. `test_concurrent_writes.py` covers the races on SQLite and, in CI, on Postgres.
+- **Bounded waits.** Database, Gemini, Groq and weather calls all have timeouts. Model calls retry at most twice, with jitter. A database outage returns `503 SERVICE_UNAVAILABLE` with `Retry-After`.
+- **Tokens.** HS256 only, with a 2-hour default lifetime. The API uses no cookies, so CORS does not allow credentials.
+
+**Known limits**
+
+- **One process assumed.** Rate limits, open-stream counts and the weather cache live in memory. With N workers or replicas each limit is effectively N times higher, and a restart resets it. Scaling out needs a shared store such as Redis.
+- **Tokens can't be revoked.** Logging out only deletes the browser's copy. The web app keeps the token in `sessionStorage`, so a script injection could read it; the CSP lowers that risk.
+- **Signup reveals whether an email is registered** (`409 EMAIL_TAKEN`), and emails are not verified.
+- **The per-account login limit can be abused** to block someone's sign-in for a while.
+- **Prompt injection is contained, not solved.** Vendor text is filtered and marked as untrusted, but the real protection is that diet, allergen and checkout rules run in code.
+- **Work grows with the catalog and open streams.** Search checks a city's dishes in Python, and each open order tracker polls the database every 2 s. Both suit this dataset, not a large one.
+- **No clean-up job.** Guest users, old confirmations and chats stay in the database.
+- **Free tier.** The API sleeps when idle and takes about 30 s to wake. Model quotas and one small instance cap how many people can chat at once.
+- **Python dependencies are minimum versions, not a lock file,** so two builds can differ. CI audits them on every push.
 
 ## Bonus features
 
