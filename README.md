@@ -186,7 +186,9 @@ An earlier run the same day passed 34/40. Three intents changed:
 
 The cost is more context: average prompt tokens per turn rose from 12,598 to 15,399, and tool calls per intent from 2.85 to 3.25. Each figure is a single run, and model output varies between runs.
 
-To estimate cost, set `EVAL_INPUT_PRICE_PER_MTOK` and `EVAL_OUTPUT_PRICE_PER_MTOK`. If there is no intents file, the script says so and exits with code 0.
+**Cost.** The run used the free tier, so it cost nothing. At Google's [paid price](https://aistudio.google.com/docs/pricing) for this model on 2026-12-24 ($0.30 per million input tokens and $2.50 per million output tokens), the same tokens would cost about **$0.22 in total, or $0.0056 per intent**. This was worked out from the token counts afterwards, which is why the table says n/a. It leaves out the discarded retries.
+
+To have the script estimate cost, set `EVAL_INPUT_PRICE_PER_MTOK` and `EVAL_OUTPUT_PRICE_PER_MTOK`. If there is no intents file, the script says so and exits with code 0.
 
 ### Feature status
 
@@ -402,7 +404,12 @@ AI tools were used heavily in this project. Commit messages don't carry AI attri
 | **Claude Code** (Anthropic, Claude Opus models) | Writing and refactoring most of the backend, frontend, eval harness, tests and docs, from written requirements and [`CLAUDE.md`](CLAUDE.md); debugging; reviewing security and accessibility |
 | **Gemini**, with **Groq**-hosted models as backup | Running inside the product as Genie's language model. They did not write the code. |
 
-The author set the requirements, limits and priorities, tried the app and reported problems, and decided what shipped.
+**Decisions made by the author**
+
+- What to build and in what order, including making the whole app usable from chat.
+- What the AI was not allowed to change: the 8 MCP tool schemas, the eval token contract, the dataset and the guardrails. Database migrations needed approval first.
+- When each change was committed and released.
+- Trying the live app and reporting what was wrong, such as the silent read-aloud button and the failed chat turns.
 
 **How the output was checked**
 
