@@ -20,7 +20,7 @@ Open the [web app](https://twiggy-genie-nu.vercel.app), pick a city, diet and al
 - **Order with friends.** With a dish in your cart, open **Group order** and share the link. Friends add dishes without signing up, and the bill shows what each person owes.
 - **Watch it arrive.** Place the order and follow the live tracker from the kitchen to your door.
 
-## Reviewer sign-in
+## Sign-in and guest access
 
 There is no seeded demo account and no shared password. You don't need one:
 
@@ -310,11 +310,11 @@ A typical session: `search_restaurants` → `get_menu` → `add_to_cart` → `pr
 
 For a deployed host, add it to `MCP_ALLOWED_HOSTS`. The MCP transport rejects unknown `Host` headers.
 
-## Guardrails and hidden traps
+## Guardrails
 
 All of these are enforced in `backend/app/commerce.py` and `backend/app/guardrails.py`, below REST, MCP and Genie alike:
 
-| Trap | Enforcement | Test |
+| Constraint | Enforcement | Test |
 | --- | --- | --- |
 | Allergen | Canonical synonyms (peanut/groundnut, dairy/paneer/ghee, tree_nut/cashew, gluten/wheat/maida, soy…) matched against `dish.allergens` and the dish name, on add, preview and place | `test_hidden_traps.py::test_diet_and_allergen_traps_over_mcp` |
 | Diet | `jain` = veg and `is_jain`; `veg`; `eggetarian` = veg or egg; `nonveg` = all | same, plus `test_allowed_diets_are_not_over_blocked` |
@@ -407,7 +407,7 @@ These controls reduce risk; they do not make the app invulnerable, and it has no
 - **No clean-up job.** Guest users, old confirmations and chats stay in the database.
 - **Free tier.** The API sleeps when idle and takes about 30 s to wake. Model quotas and one small instance cap how many people can chat at once.
 
-## Bonus features
+## Additional features
 
 - **Hinglish.** The English / Hinglish switch sets the UI text, the speech locale and Genie's reply language, sent as `language` on `POST /api/chat`. Genie understands Hinglish in both modes. Without `language`, it follows the user's style.
 - **Bill and test QR.** Each confirmed order shows an itemized bill with a mock UPI QR. The QR opens `/pay/<order reference>`, a public test page that takes no payment. The Orders page lists the latest 50 orders with their bills and live tracking.

@@ -11,7 +11,7 @@ Twiggy Genie is a production-grade food ordering platform with three components 
 - Frontend: React, Vite, TypeScript (strict, zero `any`), Tailwind CSS.
 - Tooling: `ruff`, `mypy`, `pytest`, `tsc --noEmit`, `Makefile`, GitHub Actions CI.
 
-## Required External Contract
+## External API Contract
 - `POST /api/eval/token` accepts `{"diet": "veg" | "jain" | "eggetarian" | "nonveg", "allergens": [...], "city": "...", "budget": 500}`.
   - Always creates a **fresh, isolated** user (`is_eval=True`, unique synthetic email, city centroid lat/lng) and returns `{"token": "<jwt>"}`.
   - That token authenticates both `/mcp` (`Authorization: Bearer <token>`) and REST endpoints.
@@ -74,24 +74,24 @@ Twiggy Genie is a production-grade food ordering platform with three components 
 - Support natural Hinglish input and replies.
 - Persist conversation history in `chat_sessions` / `chat_messages`.
 
-## Senior Engineering & Eval Bar
+## Testing, Evaluation & Documentation
 - Offline, fast, deterministic `pytest` fixtures inside `conftest.py` (mock external HTTP/LLM calls at the boundary) covering: all guardrail traps, closed restaurants, `> ₹2,000` ack, expired/reused/tampered `confirmation_id`, cross-user isolation (`404`), and `POST /api/eval/token`.
 - `backend/tests/test_mcp_flow.py` verifies the full 8-tool MCP flow + trap rejections.
-- `evals/run_evals.py` runs >= 25 (ideally all 40) intents from `data/` via `POST /api/eval/token` with `--concurrency 5` (exit cleanly if `data/` intents file is not present yet); outputs task success %, constraint violations, avg tool calls, p50/p95 latency, estimated token cost, `evals/results.json`, and a README-ready Markdown table.
+- `evals/run_evals.py` runs the intents (all 40 by default) from `data/` via `POST /api/eval/token` with `--concurrency 5` (exit cleanly if `data/` intents file is not present yet); outputs task success %, constraint violations, avg tool calls, p50/p95 latency, estimated token cost, `evals/results.json`, and a README-ready Markdown table.
 - Root `Makefile` (`setup`, `migrate`, `seed`, `test`, `build`, `eval`) and `.github/workflows/ci.yml` (`ruff`, `mypy`, `pytest`, `tsc --noEmit`, `npm run build`).
 - `ARCHITECTURE.md` includes a trust-boundary diagram and 4 concise ADRs (Context -> Decision -> Tradeoff):
   1. DB-backed `confirmation_id` + `cart_hash` vs. prompt-only confirmation
   2. Shared `CommerceService` (in-process agent vs. HTTP loopback)
   3. Timestamp-driven order lifecycle vs. `asyncio.sleep` tasks
   4. Deterministic code-level guardrails even after search filtering
-- `README.md` includes live URLs, `POST /api/eval/token` curl example, MCP Inspector / Claude Desktop config for `/mcp`, unedited eval table, one real eval failure and fix, bonus features, and setup steps.
+- `README.md` includes live URLs, `POST /api/eval/token` curl example, MCP Inspector / Claude Desktop config for `/mcp`, unedited eval table, one real eval failure and fix, additional features, and setup steps.
 
 ## Git & Verification Workflow
 1. Work on dedicated feature branches (`feat/backend-core`, `feat/mcp-agent`, `feat/frontend-evals`). Never commit directly to `main`.
 2. Before declaring any pass done, run the relevant verification:
    - Backend: `ruff check`, `mypy`, `pytest`
    - Frontend: `npx tsc --noEmit && npm run build`
-   - Evals (Pass 3): `python evals/run_evals.py`
+   - Evals: `python evals/run_evals.py`
 3. Inspect `git status` and `git diff --stat` (plus changed security logic) to confirm no hardcoded secrets, mock data, comments, or untracked junk files (`.env`, `*.db`, `node_modules`).
 4. Commit with conventional commits (`feat(guardrails): enforce diet and allergen rules in code`).
 5. Never run `git push --force`, `rm -rf`, or destructive DB resets without explicit confirmation.
