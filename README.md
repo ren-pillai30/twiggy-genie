@@ -18,7 +18,7 @@ Open the [web app](https://twiggy-genie-nu.vercel.app), pick a city, diet and al
 - **Ask Genie for food.** Open **Ask Genie** and type "something spicy under ₹300". Genie suggests only dishes that fit your diet and allergies, and never orders until you say yes.
 - **Save a favorite, add a note.** Tap the heart on a restaurant, add a dish, then choose **Review & place order** and pick a delivery note such as "Leave at door".
 - **Order with friends.** With a dish in your cart, open **Group order** and share the link. Friends add dishes without signing up, and the bill shows what each person owes.
-- **Watch it arrive.** Place the order and follow the live tracker from the kitchen to your door.
+- **Watch the status change.** Place the order and follow the tracker. Delivery is simulated: no food, kitchen or rider is involved.
 
 ## Sign-in and guest access
 
@@ -47,7 +47,7 @@ TOKEN=$(curl -s -X POST "$API/api/eval/token" \
 curl -s "$API/api/cart" -H "Authorization: Bearer $TOKEN"
 ```
 
-`diet` is one of `veg`, `jain`, `eggetarian` or `nonveg`. `allergens`, `city`, `budget` and `address` are optional. City aliases such as "Bangalore" resolve to the catalog's "Bengaluru" (`CITY_ALIASES`). Against the live API, set `API=https://twiggy-genie-455l.onrender.com` (the free instance can take ~30 s to wake up).
+`diet` is one of `veg`, `jain`, `eggetarian` or `nonveg`. `allergens`, `city`, `budget` and `address` are optional. City aliases such as "Bangalore" resolve to the catalog's "Bengaluru" (`CITY_ALIASES`). Against the live API, set `API=https://twiggy-genie-455l.onrender.com` (the free instance can take ~30 s to wake up). An external `cron-job.org` job, set up outside this repository, calls `/health` every 10 minutes to reduce cold starts; the wait still applies if the instance sleeps or restarts.
 
 ## Setup
 
@@ -89,12 +89,12 @@ Every setting, with its default or a placeholder, is in [`backend/.env.example`]
 | --- | --- | --- |
 | Browse, search, menus, cart | Working | The catalog is the supplied dataset: 120 restaurants, 3,000 dishes, 8 cuisines. Some city and dish pairs don't exist (no biryani in Delhi or Pune). |
 | Diet, allergen, opening-hours and over-₹2,000 checks | Working | Allergens come from the dataset's fields and a synonym list, so a mislabelled dish with a harmless name would pass. |
-| Preview, confirmation and checkout | Working | Payment is simulated. Nothing is charged. |
-| Order tracking and cancellation | Working | Delivery progress is simulated from timestamps. |
+| Preview, confirmation and checkout | Working | Payment is simulated. There is no payment gateway and nothing is charged. |
+| Order tracking and cancellation | Working | Delivery progress is simulated from timestamps, one stage every 15 s by default (`ORDER_SIM_STEP_SECONDS`). There is no real rider or location. |
 | MCP server (8 tools) | Working | Rate limited per user and per IP. |
-| Genie chat | Partial | The code works, but free model quotas decide whether it can answer (next table). |
+| Genie chat | Partial | Free model quotas decide whether it can answer (next table). It can still pick the wrong dish or ask when it should act ([what the prompt guides](#guardrails)). |
 | Whole app from chat | Partial | Covered by automated tests with a scripted model. The newest tools (profile, group orders, app settings) have not had a full eval with a real model. |
-| Group orders, split bill, favorites, reorder, combos, swaps | Working | Split-bill QR codes are for testing only. |
+| Group orders, split bill, favorites, reorder, combos, swaps | Working | Split-bill QR codes are for testing only. People in a group are told apart only by the name they type. |
 | Hinglish, dark mode | Working | |
 | Voice input, read aloud | Partial | Depend on the browser and its installed voices. The buttons are hidden where unsupported. |
 | Rate limits | Partial | Kept in memory per process: they reset on restart and multiply with more workers. |
@@ -103,11 +103,11 @@ Every setting, with its default or a placeholder, is in [`backend/.env.example`]
 | --- | --- |
 | Gemini free tier, 500 requests a day for the model used | One Genie message uses several requests, so this can run out in a day of heavy testing. |
 | Groq free tier, 8,000 tokens a minute and 100 requests a day per model | One Genie step uses 4,000–6,500 tokens. A multi-step message can pause for up to a minute, or fail with a Retry button. |
-| Render free instance | Sleeps when idle; the first request can take up to a minute. |
+| Render free instance | Sleeps when idle; the first request can take up to a minute. An external keep-alive ping to `/health` makes this rarer but does not rule it out. The repository does not set one up. |
 
 The Gemini and Groq figures are what the providers returned for this project's keys on 2026-12-24.
 
-**The 37/40 result.** It used the real Gemini model against a local API, not the deployed site. It also predates later changes, including the strict-diet prompt rules, the extra Genie tools and the new failover, and has not been repeated since. Treat it as a result for that version.
+**The 37/40 result.** It used the real Gemini model against a local API, not the deployed site. It also predates later changes, including the strict-diet prompt rules, the extra Genie tools, the new failover and the cart and dish-matching fixes in `4bd44bc` and `ddb4f9b`, and has not been repeated since. Treat it as a result for that version.
 
 ## Evaluations & Known Limits
 
@@ -193,10 +193,10 @@ AI tools were used heavily in this project. Commit messages don't carry AI attri
 
 **How the output was checked**
 
-- **Automated tests.** On 2026-12-24, 449 backend tests passed (8 that need Postgres are skipped locally and run in CI) along with 159 frontend tests. CI also runs linting, type checks, a dependency audit and the build on every push.
+- **Automated tests.** On 2026-12-24, 465 backend tests passed (8 that need Postgres are skipped locally and run in CI) along with 159 frontend tests. CI also runs linting, type checks, a dependency audit and the build on every push.
 - **Evals.** All 40 dataset intents were played through the real model, with separate direct attacks on the guardrails. Failures are published above.
 - **Real services and browsers.** Chrome and Edge were used to check layouts, themes and speech. The model failover was replayed against the live Groq API.
-- **MCP contract.** The 8 tool schemas were compared byte for byte across recent versions, and against the live server.
+- **MCP contract.** The 8 tool schemas were compared byte for byte across recent versions, including before and after `4bd44bc` and `ddb4f9b`, and are unchanged. An earlier version was also compared with the live server.
 
 **What the checks caught**
 
@@ -255,7 +255,7 @@ Genie runs the same tool handlers as `/mcp`, but calls them in-process instead o
 
 These hold under concurrent submits because checkout first locks the user's row. The cost is an extra round trip, and one user's checkouts run one at a time.
 
-**Slimmer tool results for the model.** Genie sends the model paged results with only the fields it needs, shortens older results, and leaves vendor descriptions out. `/mcp` and the UI still get full results. On the same 10 intents, average prompt tokens fell from 12,412 to 8,629 per intent (−30%). A fixed four-message chat fell from 38,110 to 22,356 (−41%). Each side is a single run, measured before the eight Genie-only helpers were added. The cost is a second result shape to maintain.
+**Slimmer tool results for the model.** Genie sends the model paged results with only the fields it needs, shortens older results, and leaves vendor descriptions out. `/mcp` and the UI still get full results. On the same 10 intents, average prompt tokens fell from 12,412 to 8,629 per intent (−30%). A fixed four-message chat fell from 38,110 to 22,356 (−41%). Each side is a single run, measured before the eight Genie-only helpers were added. Later, `4bd44bc` cut one cart-replacing turn from 39,712 to 30,008 prompt tokens (−24%); the longer prompt in `ddb4f9b` brought it to 30,731 (−23%). Those figures come from replaying one scripted turn through Gemini's token counter, not from live chats. The cost is a second result shape to maintain.
 
 **Gemini free tier: retry, then fail over.** Concurrent calls hit HTTP 429 on the free tier. With `GROQ_API_KEY` and `GROQ_MODEL` set, any failed Gemini call moves to Groq at once, with the same tools, confirmation gate and guardrails; so does a call that produces nothing within `LLM_FAILOVER_TIMEOUT_SECONDS` (10 s). If Groq fails too, both get up to two more rounds after a jittered exponential backoff (ceilings of 0.5 s, then 1 s). Without Groq, Gemini gets up to 3 attempts with the same backoff, and a wait the provider asks for is honoured up to `LLM_RETRY_AFTER_MAX_SECONDS` (60 s) if the turn has time left; the chat shows the wait. A provider asking for longer is skipped for that step. Groq's free tier allows 8,000 tokens a minute for `openai/gpt-oss-120b`, and one Genie step uses 4,000–5,000, so on a single Groq model most multi-step turns include such a wait; listing several models in `GROQ_MODEL` moves to the next one instead. Gemini receives tool calls that Groq made as plain text, because it did not sign them. A request a provider rejects (such as HTTP 400) is logged as `LLM_REQUEST_REJECTED`, not as an outage. A reply that has started streaming is never restarted. Each failure is logged as JSON with the provider, status or exception class, attempt and whether it failed over. If every provider fails, the user gets a "try again shortly" message, with a Retry button unless the turn had already changed something. Short retries don't outlast an exhausted quota, so without Groq that message can still appear. The Groq client has also been run against the live API.
 
@@ -312,7 +312,7 @@ For a deployed host, add it to `MCP_ALLOWED_HOSTS`. The MCP transport rejects un
 
 ## Guardrails
 
-All of these are enforced in `backend/app/commerce.py` and `backend/app/guardrails.py`, below REST, MCP and Genie alike:
+These are enforced in `backend/app/commerce.py` and `backend/app/guardrails.py`, below REST, MCP and Genie alike. Rows marked (Genie) are enforced in `backend/app/agent.py` and apply only to the chat:
 
 | Constraint | Enforcement | Test |
 | --- | --- | --- |
@@ -324,6 +324,11 @@ All of these are enforced in `backend/app/commerce.py` and `backend/app/guardrai
 | Prompt injection | Vendor text sanitized, flagged, quoted; delivery details only from the profile; guardrails read structured columns | `test_injected_descriptions_never_reach_clients_or_change_orders`, `test_untrusted_data.py` |
 | Emptying the cart too early (Genie) | A clear is held during the turn. If the same turn looks for food, the old dishes go only once a replacement is in the cart | `test_genie_cart_swap.py` |
 | Explicit "yes" (Genie) | `place_order` is rejected in the preview turn, and later unless the user's message is an explicit confirmation | `test_profile_and_confirmation.py::test_agent_cannot_place_unless_user_says_yes` |
+| Remembered dish ids (Genie) | An add is refused with `DISH_NOT_CONFIRMED` when the id comes from an earlier message and the dish's name only partly matches what the user typed. Genie must read the menu first | `test_genie_wrong_dish.py` |
+
+**Guided by the prompt, not enforced.** Asking one clarifying question, picking the right dish after reading a menu, and undoing a wrong add when the user corrects it depend on the model and can fail intermittently. A wrong dish then sits in the cart and appears in the preview. No order is placed until the user confirms that preview, so check it before saying yes.
+
+`DISH_NOT_CONFIRMED` checks only ids remembered from earlier messages, not a wrong choice made after reading the menu. A vague request such as "one more biryani" can cost an extra `get_menu` call.
 
 ## Accounts, profile and search
 
@@ -405,7 +410,7 @@ These controls reduce risk; they do not make the app invulnerable, and it has no
 - **Prompt injection is contained, not solved.** Vendor text is filtered and marked as untrusted, but the real protection is that diet, allergen and checkout rules run in code.
 - **Work grows with the catalog and open streams.** Search checks a city's dishes in Python, and each open order tracker polls the database every 2 s. Both suit this dataset, not a large one.
 - **No clean-up job.** Guest users, old confirmations and chats stay in the database.
-- **Free tier.** The API sleeps when idle and takes about 30 s to wake. Model quotas and one small instance cap how many people can chat at once.
+- **Free tier.** Render, Vercel, Neon, Gemini and Groq all run on free plans. The API sleeps when idle and can take up to a minute to wake. Model quotas and one small instance cap how many people can chat at once, and rate limits can delay a reply or move it to Groq.
 
 ## Additional features
 
@@ -416,18 +421,18 @@ These controls reduce risk; they do not make the app invulnerable, and it has no
 - **Read aloud.** Genie's replies have a speaker button that uses the browser's own `speechSynthesis`, preferring an `en-IN` or `hi-IN` voice. It is hidden where the browser can't speak.
 - **Context-aware suggestions.** Explore shows a banner of dish ideas for the IST time of day straight away, then adds the city's weather from `GET /api/weather` when it arrives. The backend calls Open-Meteo, so the frontend CSP is unchanged, and the banner stays time-of-day only if the call fails. Genie's suggestions use the IST time of day, live Open-Meteo weather for the user's city (with a graceful fallback) and the user's top past dishes.
 - **Group orders.** The host shares a `/g/<code>` link. Guests add dishes that pass the host's diet and allergen rules, without logging in and without seeing any of the host's PII. The host then moves the group items into the cart for normal checkout.
-- **Live order tracking.** A timestamp-driven lifecycle (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) is streamed over SSE. Each status change is posted into the Genie chat (and as a toast on other pages). Cancellation works while the order is still cancellable.
+- **Order tracking (simulated).** A timestamp-driven lifecycle (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) is streamed over SSE. Each status change is posted into the Genie chat (and as a toast on other pages). Cancellation works while the order is still cancellable.
 - **Preference memory and reorder.** Explore shows a "Your usual" strip of the restaurants the user orders from most in their city, and every past order has a Reorder button. `POST /api/orders/{id}/reorder` runs the same closed-restaurant, diet, allergen and availability checks as `add_to_cart`, skips blocked items and says why. Genie's per-turn context includes the user's top past dishes and usual orders, so "the usual" draws on real order history.
 - **Favorites.** A heart on restaurant cards and the menu header saves a restaurant per user (`GET /api/favorites`, `POST` and `DELETE /api/favorites/{restaurant_id}`). The Favorites chip on Explore filters to saved restaurants.
 - **Delivery note.** The review sheet takes an optional note of up to 200 characters, with one-tap presets. It is saved with the order (`delivery_instructions` on `POST /api/orders`) and shown on the tracker and the bill. The MCP tool schemas don't include it.
-- **Split bill.** A group order shows what each person owes. Once it is placed, the bill has a test-only UPI QR per person that opens `/pay/{order}?participant=…&amount=…`. Later cart edits are followed, and anything nobody in the group added is listed separately (`GET /api/orders/{order_id}/split`).
+- **Split bill.** A group order shows what each person owes. Once it is placed, the bill has a test-only UPI QR per person that opens `/pay/{order}?participant=…&amount=…`. Later cart edits are followed, and anything nobody in the group added is listed separately as `unassigned_total` (`GET /api/orders/{order_id}/split`). People are matched by display name, ignoring case, so "Asha" and "asha" share one bill even if they are two people.
 - **Safety Shield.** Menus show unsafe dishes with the reason they are blocked, and they can't be added. The Profile page counts how many dishes in the user's city the guardrails block (`GET /api/safety-shield`). It counts dishes, not attempts, and says how many match both the diet and allergen rules.
 - **Safe swap.** Cart items offer "Less spicy", "Cheaper" and "Veg alternative" where they make sense. The server picks a safe dish from the same restaurant (`POST /api/cart/items/{dish_id}/swap`).
 - **The whole app in chat.** Genie can manage favorites, set delivery instructions, list, track, cancel and repeat orders, find budget combos and safe swaps, read Safety Shield counts, edit the saved profile, run a group order from start to split bill, and switch the app's language or theme. Signing in, signing up and signing out stay on screen, so passwords never go through the model. These 16 extra tools exist only inside Genie (`FEATURE_TOOLS` in `backend/app/genie_tools.py` and `APP_TOOLS` in `backend/app/genie_app_tools.py`) and call the same user-scoped service methods as the app; `/mcp` still exposes exactly the original 8 tools. A less strict diet or a removed allergy is refused in code until the user says yes in their next message. A delivery note set in chat is stored with that chat, shown in the order preview, pre-filled at checkout and used for the next order only.
 - **Combo builder.** Give a budget and one or two people, and it finds a main for each person plus a shared side or drink from open restaurants in the user's city (`GET /api/combos`). The dataset has no course field, so the course is inferred from the dish name in `backend/app/dish_choice.py`.
 - **Route line.** The order tracker moves a rider along an inline SVG route as live status events arrive, and stops where an order is cancelled.
 - **Tool trace.** Every tool call shows its arguments, result code and duration, along with the model's own token counts, split into in and out for the last turn and the whole chat.
-- **Idempotent checkout.** The confirm button sends an `Idempotency-Key`, so a retry never double-charges.
+- **Idempotent checkout.** The confirm button sends an `Idempotency-Key`, so a retry never creates a second order.
 - **Prompt-injection hardening.** All 8 injected descriptions in `data/restaurants.json` are redacted (`[removed]`) and flagged with `vendor_text_redacted`; vendor names are neutralized too, and the agent sees vendor values only as quoted data.
 
 ## Repository layout
