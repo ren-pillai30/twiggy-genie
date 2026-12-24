@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
-import type { CartView, OrderOut, OrderStatus, PreviewOrderResponse } from '../api/types'
+import type { CartView, OrderOut, OrderStatus, PreviewOrderResponse, ToolResultPayload } from '../api/types'
+import { applyToolResult } from '../appActions'
 import { useAuth } from '../auth/context'
 import { AppHeader } from '../components/AppHeader'
 import { CartBar } from '../components/CartBar'
@@ -17,6 +18,7 @@ import { useGenie } from '../hooks/useGenie'
 import { useGroupOrder } from '../hooks/useGroupOrder'
 import { statusLabel } from '../format'
 import { useLanguage } from '../i18n/context'
+import { useTheme } from '../theme/context'
 import { DiscoverPage } from './DiscoverPage'
 import { MenuPage } from './MenuPage'
 import { OrdersPage } from './OrdersPage'
@@ -39,10 +41,12 @@ function draftFrom(state: unknown): string {
 }
 
 export function Workspace({ token }: { token: string }) {
-  const { user, logout } = useAuth()
-  const genie = useGenie(token)
+  const { user, logout, refreshProfile } = useAuth()
+  const applyResult = useRef<(result: ToolResultPayload) => void>(() => undefined)
+  const genie = useGenie(token, (result) => applyResult.current(result))
   const { state, setCart, dismissPreview, report, announce, setOrder } = genie
-  const { strings } = useLanguage()
+  const { strings, setLanguage } = useLanguage()
+  const { setTheme } = useTheme()
   const announced = useRef(new Map<string, OrderStatus>())
   const { pathname, state: routeState } = useLocation()
   const navigate = useNavigate()
@@ -75,6 +79,21 @@ export function Workspace({ token }: { token: string }) {
     },
     [announce, setOrder, strings.orderStatus],
   )
+
+  useEffect(() => {
+    applyResult.current = (result) =>
+      applyToolResult(result, {
+        refreshProfile: () => void refreshProfile().catch(report),
+        showOrder: (order) => {
+          announced.current.set(order.order_id, order.status)
+          setOrder(order)
+        },
+        showGroup: groupOrder.show,
+        setLanguage,
+        setTheme,
+      })
+  })
+
   const requestReview = async () => {
     const preview = await genie.requestPreview()
     setReview(preview && { id: preview.confirmation_id, pathname })
@@ -93,6 +112,16 @@ export function Workspace({ token }: { token: string }) {
   const cartCount = state.cart?.item_count ?? 0
   const lastEntry = state.entries.at(-1)
   const notice = lastEntry?.role === 'notice' && pathname !== '/genie' ? lastEntry : null
+
+  const groupPanel = (
+    <GroupPanel
+      token={token}
+      controls={groupOrder}
+      restaurantId={state.cart?.restaurant_id ?? null}
+      restaurantName={state.cart?.restaurant_name ?? null}
+      onError={report}
+    />
+  )
 
   return (
     <div className="min-h-full bg-canvas">
@@ -128,14 +157,17 @@ export function Workspace({ token }: { token: string }) {
                     onSend={(message) => void genie.send(message)}
                     onStop={genie.stop}
                   />
-                  <TracePane
-                    token={token}
-                    trace={state.trace}
-                    order={state.order}
-                    usage={state.usage}
-                    turnUsage={state.turnUsage}
-                    onStatus={onOrderStatus}
-                  />
+                  <div className="space-y-6">
+                    {groupOrder.group && groupPanel}
+                    <TracePane
+                      token={token}
+                      trace={state.trace}
+                      order={state.order}
+                      usage={state.usage}
+                      turnUsage={state.turnUsage}
+                      onStatus={onOrderStatus}
+                    />
+                  </div>
                 </div>
               }
             />
@@ -163,13 +195,7 @@ export function Workspace({ token }: { token: string }) {
               path="group"
               element={
                 <div className="mx-auto max-w-[800px] px-4 py-4 sm:px-6 sm:py-5">
-                  <GroupPanel
-                    token={token}
-                    controls={groupOrder}
-                    restaurantId={state.cart?.restaurant_id ?? null}
-                    restaurantName={state.cart?.restaurant_name ?? null}
-                    onError={report}
-                  />
+                  {groupPanel}
                 </div>
               }
             />

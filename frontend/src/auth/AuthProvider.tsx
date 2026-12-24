@@ -78,6 +78,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(await api.updateProfile(token, input))
         }
       },
+      refreshProfile: async () => {
+        if (token) {
+          setUser(await api.me(token))
+        }
+      },
     }),
     [token, user, loading, unreachable, logout, adopt],
   )

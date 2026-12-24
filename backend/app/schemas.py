@@ -524,6 +524,7 @@ class ToolResult(BaseModel, Generic[T]):
 
 
 class AgentProfile(BaseModel):
+    name: str | None = None
     diet: Diet
     allergens: list[str]
     city: str | None

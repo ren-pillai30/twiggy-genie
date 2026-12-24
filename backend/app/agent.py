@@ -11,7 +11,8 @@ from typing import Any, Protocol
 from app.auth import bind_user
 from app.commerce import Clock
 from app.config import Settings
-from app.enums import ChatRole, ReplyLanguage
+from app.enums import ChatRole, Diet, ReplyLanguage
+from app.genie_app_tools import PROFILE, SETTING, loosened_safety
 from app.genie_tools import (
     CATALOG_TOOLS,
     DELIVERY_NOTE,
@@ -25,7 +26,7 @@ from app.genie_tools import (
 )
 from app.guardrails import is_explicit_confirmation
 from app.llm import LLMClient, LLMError, LLMMessage, TextDelta, ToolCall, Usage
-from app.prompts import dynamic_context, synthesis_context, system_prompt
+from app.prompts import dynamic_context, language_rule, synthesis_context, system_prompt
 from app.schemas import ChatHistoryItem, ToolResult
 from app.tools import ServiceFactory, ToolRunner, ToolSpec, failure
 from app.weather import Weather
@@ -39,6 +40,7 @@ Emit = Callable[[str, dict[str, Any]], Awaitable[None]]
 LIMIT_CODE = "TOOL_LIMIT_REACHED"
 NOTE_KEY = "delivery_note"
 PENDING_KEY = "pending_confirmation_id"
+PROFILE_KEY = "pending_profile_change"
 TIMEOUT_REPLY = "Sorry, that took too long. Please try again."
 UNAVAILABLE_REPLY = "Sorry, I can't reach the assistant right now. Please try again shortly."
 
@@ -64,6 +66,7 @@ class DeliveryNote:
 class ChatMemory:
     messages: list[LLMMessage] = field(default_factory=list)
     pending: str | None = None
+    profile_change: dict[str, Any] | None = None
     lookups: list[str] = field(default_factory=list)
     focus: str | None = None
     note: DeliveryNote | None = None
@@ -72,6 +75,11 @@ class ChatMemory:
 @dataclass
 class TurnState:
     pending_in: str | None
+    profile_change_in: dict[str, Any] | None = None
+    profile_change: dict[str, Any] | None = None
+    profile_edited: bool = False
+    diet: Diet = Diet.JAIN
+    allergens: list[str] = field(default_factory=list)
     note: DeliveryNote | None = None
     language: ReplyLanguage | None = None
     user_confirmed: bool = False
@@ -173,6 +181,7 @@ class GenieAgent:
                 turn_lookups = []
                 meta = item.meta or {}
                 memory.pending = meta.get(PENDING_KEY)
+                memory.profile_change = meta.get(PROFILE_KEY)
                 memory.note = DeliveryNote.from_meta(meta.get(NOTE_KEY))
                 if item.content:
                     messages.append(LLMMessage(role="assistant", text=item.content))
@@ -200,6 +209,7 @@ class GenieAgent:
             past = await service.top_past_dishes(3)
             usual = await service.usual_orders(2)
             cart = await service.view_cart()
+        state.diet, state.allergens = profile.diet, list(profile.allergens)
         try:
             weather = await self.weather.current(profile.lat, profile.lng)
         except Exception:
@@ -213,6 +223,7 @@ class GenieAgent:
             cart=cart,
             pending_confirmation_id=memory.pending,
             pending_is_current=current,
+            pending_profile_change=memory.profile_change,
             user_confirmed=state.user_confirmed,
             high_value_threshold=self.settings.high_value_threshold,
             language=language,
@@ -299,7 +310,24 @@ class GenieAgent:
                 await self.sleep(self._backoff(attempt))
         raise LLMError("Language model retries exhausted.")
 
+    def _guard_profile(self, call: ToolCall, state: TurnState) -> ToolResult[Any] | None:
+        change = loosened_safety(call.args, state.diet, state.allergens)
+        approved = (
+            state.user_confirmed and state.pending_in is None and change == state.profile_change_in
+        )
+        if change is None or approved:
+            return None
+        state.profile_change = change
+        return failure(
+            "PROFILE_CONFIRMATION_REQUIRED",
+            "Nothing was changed. This loosens the user's food safety settings. Tell them exactly "
+            f"what would change ({json.dumps(change)}) and ask them to reply yes. "
+            "Call this again only after they agree in their next message.",
+        )
+
     def _guard(self, call: ToolCall, state: TurnState) -> ToolResult[Any] | None:
+        if call.name == PROFILE:
+            return self._guard_profile(call, state)
         if call.name == PREVIEW and state.ready_to_place and state.cart_version == 0:
             return failure(
                 "ALREADY_CONFIRMED",
@@ -313,6 +341,11 @@ class GenieAgent:
                 "PREVIEW_CONFIRMATION_REQUIRED",
                 "Show the preview to the user and wait for explicit confirmation in their next "
                 "message before placing the order.",
+            )
+        if state.profile_edited:
+            return failure(
+                "PREVIEW_CONFIRMATION_REQUIRED",
+                "The profile changed in this turn. Call preview_order and show the new preview.",
             )
         if state.pending_in is None:
             return failure(
@@ -382,6 +415,12 @@ class GenieAgent:
             if spec.name == DELIVERY_NOTE:
                 text = payload["data"]["delivery_instructions"]
                 state.note = DeliveryNote(text, self.clock()) if text else None
+            if spec.name == PROFILE:
+                state.profile_edited = state.profile_edited or bool(call.args)
+                state.diet = Diet(payload["data"]["diet"])
+                state.allergens = payload["data"]["allergens"]
+            if spec.name == SETTING and payload["data"]["language"]:
+                state.language = ReplyLanguage(payload["data"]["language"])
             if spec.name == PREVIEW:
                 state.previewed = str(payload["data"]["confirmation_id"])
             if spec.name == PLACE:
@@ -412,9 +451,11 @@ class GenieAgent:
                 break
             messages.append(LLMMessage(role="assistant", text=text, tool_calls=calls))
             for call in calls:
+                spoken = language_rule(state.language)
                 result = await self._execute(
                     call, state, user_id=user_id, request_id=request_id, emit=emit
                 )
+                context = context.replace(spoken, language_rule(state.language))
                 payload = llm_payload(call.name, result)
                 messages.append(LLMMessage(role="tool", tool_call=call, tool_result=payload))
                 if result.code != LIMIT_CODE:
@@ -448,6 +489,7 @@ class GenieAgent:
             content=state.text,
             meta={
                 PENDING_KEY: pending,
+                PROFILE_KEY: state.profile_change,
                 NOTE_KEY: state.note.as_meta() if state.note else None,
                 "tool_calls": state.tool_calls,
                 "providers": state.served_by,
@@ -483,6 +525,7 @@ class GenieAgent:
         memory = await self._history(session_id)
         state = TurnState(
             pending_in=memory.pending,
+            profile_change_in=memory.profile_change,
             note=memory.note,
             language=language,
             user_confirmed=is_explicit_confirmation(text),

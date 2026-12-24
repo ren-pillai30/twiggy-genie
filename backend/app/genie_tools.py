@@ -8,6 +8,7 @@ from pydantic import BaseModel, BeforeValidator, Field, StringConstraints
 
 from app.commerce import CommerceService
 from app.enums import DishDiet, SwapKind
+from app.genie_app_tools import APP_TOOLS, ORDERS
 from app.guardrails import clean_note, sanitize_vendor_label
 from app.schemas import (
     MAX_DELIVERY_INSTRUCTIONS,
@@ -38,6 +39,8 @@ SEARCH = "search_restaurants"
 MENU = "get_menu"
 PREVIEW = "preview_order"
 PLACE = "place_order"
+TRACK = "track_order"
+CANCEL = "cancel_order"
 DELIVERY_NOTE = "set_delivery_instructions"
 FAVORITES = "list_favorites"
 COMBOS = "build_budget_combo"
@@ -52,6 +55,7 @@ PageNumber = Annotated[int, Field(ge=1, le=MAX_PAGE)]
 
 
 class GenieSearchInput(SearchRestaurantsRequest):
+    favorites_only: bool = False
     page: PageNumber = 1
 
 
@@ -128,9 +132,9 @@ def _page(items: Sequence[T], page: int, size: int) -> tuple[list[T], bool]:
 async def _search(service: CommerceService, params: GenieSearchInput) -> BaseModel:
     size = min(params.limit or MAX_PAGE, service.settings.agent_search_page_size)
     request = SearchRestaurantsRequest(
-        **params.model_dump(exclude={"page", "limit"}), limit=MAX_PAGE
+        **params.model_dump(exclude={"page", "limit", "favorites_only"}), limit=MAX_PAGE
     )
-    found = await service.search_restaurants(request)
+    found = await service.search_restaurants(request, favorites_only=params.favorites_only)
     shown, more = _page(found.restaurants, params.page, size)
     values = found.model_dump(exclude={"restaurants", "count"})
     return GenieSearchPage(
@@ -279,8 +283,9 @@ FEATURE_TOOLS: tuple[ToolSpec, ...] = (
 _OVERRIDES: dict[str, dict[str, Any]] = {
     SEARCH: {
         "description": "Find restaurants with dishes that are safe for the user's diet and "
-        "allergens. open_now=true keeps only restaurants open right now. diet can only tighten. "
-        "Results are paged: when more is true, page=2 returns the next ones.",
+        "allergens. open_now=true keeps only restaurants open right now. favorites_only=true keeps "
+        "only the user's favorites. diet can only tighten. Results are paged: when more is true, "
+        "page=2 returns the next ones.",
         "input_model": GenieSearchInput,
         "output_model": GenieSearchPage,
         "handler": _search,
@@ -297,7 +302,9 @@ _OVERRIDES: dict[str, dict[str, Any]] = {
 }
 
 GENIE_TOOLS: tuple[ToolSpec, ...] = (
-    tuple(replace(spec, **_OVERRIDES.get(spec.name, {})) for spec in AGENT_TOOLS) + FEATURE_TOOLS
+    tuple(replace(spec, **_OVERRIDES.get(spec.name, {})) for spec in AGENT_TOOLS)
+    + FEATURE_TOOLS
+    + APP_TOOLS
 )
 
 
@@ -406,7 +413,24 @@ def _brief_swap(data: Payload) -> str:
     return f"{data['preference']} swap for {_line_label(data['current'])}: {found}"
 
 
+def _order_label(row: Payload) -> str:
+    return f"{_place_label(row)} order_id {row['order_id']}, {row['status']}"
+
+
+def _brief_order(data: Payload) -> str:
+    return f"order: {_order_label(data)}"
+
+
+def _brief_orders(data: Payload) -> str:
+    rows = "; ".join(_order_label(row) for row in data["orders"][:BRIEF_ITEMS])
+    return f"orders, newest first: {rows or 'none'}"
+
+
 _BRIEFS: dict[str, Callable[[Payload], str]] = {
+    PLACE: _brief_order,
+    TRACK: _brief_order,
+    CANCEL: _brief_order,
+    ORDERS: _brief_orders,
     FAVORITES: _brief_favorites,
     COMBOS: _brief_combos,
     SWAP: _brief_swap,

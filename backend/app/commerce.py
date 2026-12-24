@@ -1318,6 +1318,21 @@ class CommerceService:
         await self.session.commit()
         return await self.get_group_order(group.id)
 
+    async def latest_group_order(self) -> GroupOrderOut:
+        user = await self._user()
+        group_id = await self.session.scalar(
+            select(GroupOrder.id)
+            .where(GroupOrder.host_user_id == user.id)
+            .order_by(
+                (GroupOrder.status == GroupOrderStatus.OPEN.value).desc(),
+                GroupOrder.created_at.desc(),
+            )
+            .limit(1)
+        )
+        if group_id is None:
+            raise NotFound("There is no group order yet.")
+        return await self.get_group_order(group_id)
+
     async def get_group_order(self, group_id: uuid.UUID) -> GroupOrderOut:
         await self._user()
         group = await self._host_group(group_id)
@@ -1473,6 +1488,7 @@ class CommerceService:
     async def agent_profile(self) -> AgentProfile:
         user = await self._user()
         return AgentProfile(
+            name=user.name,
             diet=Diet(user.diet),
             allergens=list(user.allergens),
             city=self._canonical_city(user.city),

@@ -12,6 +12,7 @@ export interface AuthValue {
   signup: (input: SignupInput) => Promise<void>
   continueAsGuest: (preferences: Preferences) => Promise<void>
   updateProfile: (input: ProfileInput) => Promise<void>
+  refreshProfile: () => Promise<void>
   logout: () => void
 }
 

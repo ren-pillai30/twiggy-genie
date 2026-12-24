@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react'
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
-import type { CartView, OrderOut, PreviewOrderResponse } from '../api/types'
+import type { CartView, OrderOut, PreviewOrderResponse, ToolResultPayload } from '../api/types'
 import { useLanguage } from '../i18n/context'
 import { genieReducer, initialGenieState, type GenieState } from '../state/genie'
 
@@ -39,12 +39,17 @@ function describe(error: unknown, connectionLost: string): string {
   return error instanceof TypeError ? connectionLost : 'Something went wrong. Please try again.'
 }
 
-export function useGenie(token: string): GenieControls {
+export function useGenie(token: string, onToolResult?: (result: ToolResultPayload) => void): GenieControls {
   const [state, dispatch] = useReducer(genieReducer, initialGenieState)
   const { language, strings } = useLanguage()
   const connectionLost = useRef(strings.connectionLost)
   const controller = useRef<AbortController | null>(null)
   const sessionRef = useRef<string | null>(null)
+  const toolResultRef = useRef(onToolResult)
+
+  useEffect(() => {
+    toolResultRef.current = onToolResult
+  })
 
   useEffect(() => {
     sessionRef.current = state.sessionId
@@ -86,9 +91,12 @@ export function useGenie(token: string): GenieControls {
       controller.current = abort
       dispatch({ type: 'user_message', id: crypto.randomUUID(), replyId: crypto.randomUUID(), text })
       try {
-        await api.chat(token, text, sessionRef.current, language, abort.signal, (event) =>
-          dispatch({ type: 'stream_event', event, at: performance.now() }),
-        )
+        await api.chat(token, text, sessionRef.current, language, abort.signal, (event) => {
+          dispatch({ type: 'stream_event', event, at: performance.now() })
+          if (event.type === 'tool_result') {
+            toolResultRef.current?.(event.data)
+          }
+        })
       } catch (error) {
         if (!(error instanceof DOMException && error.name === 'AbortError')) {
           report(error)

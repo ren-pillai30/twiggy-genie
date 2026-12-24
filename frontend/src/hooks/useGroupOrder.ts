@@ -10,6 +10,7 @@ export interface GroupOrderControls {
   placed: OrderOut | null
   start: (restaurantId: string) => Promise<void>
   checkout: () => Promise<void>
+  show: (group: GroupOrder, checkedOutNow: boolean) => void
 }
 
 export function useGroupOrder(
@@ -65,5 +66,15 @@ export function useGroupOrder(
     }
   }, [group, order, token, onCart, onError])
 
-  return { group, shareUrl, placed, start, checkout }
+  const show = useCallback(
+    (next: GroupOrder, checkedOutNow: boolean) => {
+      if (checkedOutNow) {
+        setOrderBefore(order?.order_id ?? null)
+      }
+      setGroup(next)
+    },
+    [order],
+  )
+
+  return { group, shareUrl, placed, start, checkout, show }
 }

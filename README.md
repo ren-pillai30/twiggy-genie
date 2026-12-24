@@ -31,7 +31,7 @@ flowchart LR
         REST["Commerce API<br/>/api/*"]
         Genie["Genie agent<br/>/api/chat (SSE)"]
         MCP["MCP server<br/>/mcp, 8 tools"]
-        Helpers["Genie-only helpers<br/>favorites, reorder, combos, swaps, notes<br/>(not exposed over MCP)"]
+        Helpers["Genie-only helpers<br/>favorites, orders, combos, swaps, notes,<br/>profile, group orders, app settings<br/>(not exposed over MCP)"]
         Service["CommerceService + guardrails"]
     end
 
@@ -344,7 +344,7 @@ These controls reduce risk; they do not make the app invulnerable, and it has no
 - **Split bill.** A group order shows what each person owes. Once it is placed, the bill has a test-only UPI QR per person that opens `/pay/{order}?participant=…&amount=…`. Later cart edits are followed, and anything nobody in the group added is listed separately (`GET /api/orders/{order_id}/split`).
 - **Safety Shield.** Menus show unsafe dishes with the reason they are blocked, and they can't be added. The Profile page counts how many dishes in the user's city the guardrails block (`GET /api/safety-shield`). It counts dishes, not attempts.
 - **Safe swap.** Cart items offer "Less spicy", "Cheaper" and "Veg alternative" where they make sense. The server picks a safe dish from the same restaurant (`POST /api/cart/items/{dish_id}/swap`).
-- **App features in chat.** Genie can manage favorites, set delivery instructions, repeat a past order, find budget combos and safe swaps, and read Safety Shield counts. These eight tools exist only inside Genie (`FEATURE_TOOLS` in `backend/app/genie_tools.py`) and call the same user-scoped service methods as the app; `/mcp` still exposes exactly the original 8 tools. A delivery note set in chat is stored with that chat, shown in the order preview, pre-filled at checkout and used for the next order only.
+- **The whole app in chat.** Genie can manage favorites, set delivery instructions, list, track, cancel and repeat orders, find budget combos and safe swaps, read Safety Shield counts, edit the saved profile, run a group order from start to split bill, and switch the app's language or theme. Signing in, signing up and signing out stay on screen, so passwords never go through the model. These 16 extra tools exist only inside Genie (`FEATURE_TOOLS` in `backend/app/genie_tools.py` and `APP_TOOLS` in `backend/app/genie_app_tools.py`) and call the same user-scoped service methods as the app; `/mcp` still exposes exactly the original 8 tools. A less strict diet or a removed allergy is refused in code until the user says yes in their next message. A delivery note set in chat is stored with that chat, shown in the order preview, pre-filled at checkout and used for the next order only.
 - **Combo builder.** Give a budget and one or two people, and it finds a main for each person plus a shared side or drink from open restaurants in the user's city (`GET /api/combos`). The dataset has no course field, so the course is inferred from the dish name in `backend/app/dish_choice.py`.
 - **Route line.** The order tracker moves a rider along an inline SVG route as live status events arrive, and stops where an order is cancelled.
 - **Tool trace.** Every tool call shows its arguments, result code and duration, along with the model's own token counts, split into in and out for the last turn and the whole chat.
