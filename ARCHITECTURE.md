@@ -238,6 +238,62 @@ sequenceDiagram
     S-->>U: Order (status PLACED)
 ```
 
+### Ordering through Genie
+
+The diagram above starts at the preview. In chat, `agent.py` adds its own checks before each call reaches `CommerceService`:
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant A as FastAPI backend<br/>(Genie agent)
+    participant M as Model<br/>(Gemini, then Groq)
+    participant S as CommerceService
+
+    U->>A: chat message
+    A->>M: prompt, context and tools
+    Note over A,M: Each turn starts with Gemini. On 429, 5xx or timeout<br/>Groq takes over, and the turn stays with it while it answers
+    M-->>A: add_to_cart(dish_id)
+
+    opt Remembered id, and the dish name only partly matches the message
+        A-->>M: DISH_NOT_CONFIRMED, nothing added
+        Note over A,M: A preview_order later in the same step<br/>is refused with PREVIEW_SKIPPED
+        M-->>A: get_menu(query)
+        A->>S: get_menu
+        S-->>A: matching dishes
+        A-->>M: dish names and ids
+        M-->>A: add_to_cart(dish_id from the menu)
+    end
+
+    A->>S: add_to_cart
+    S->>S: diet, allergens, opening hours, cart conflict
+    S-->>A: updated cart
+    A-->>M: updated cart
+    M-->>A: preview_order
+    A->>S: preview_order
+    S-->>A: confirmation_id, items, ETA, total, requires_high_value_ack
+    A-->>U: order summary, with a warning if the total is over ₹2,000
+    Note over A: place_order is refused in the preview turn
+
+    U->>A: next message
+    A->>M: message and pending confirmation_id
+    M-->>A: place_order(confirmation_id, confirm_high_value?)
+    alt Message is not an explicit yes
+        A-->>M: CONFIRMATION_NOT_EXPLICIT, nothing placed
+        A-->>U: asks again
+    else Explicit yes
+        A->>S: place_order
+        alt Total over ₹2,000 without confirm_high_value=true
+            S-->>A: HIGH_VALUE_ACK_REQUIRED, nothing placed
+            A-->>U: asks the user to accept the total
+        else All checkout checks pass
+            S-->>A: order (status PLACED)
+            A-->>U: order placed
+        end
+    end
+```
+
+The dish check covers only ids remembered from earlier messages. If the model picks the wrong dish after reading the menu, the preview is where the user can catch it.
+
 ## Architecture decision records
 
 ### ADR 1 — DB-backed `confirmation_id` with `cart_hash` instead of prompt-only confirmation
